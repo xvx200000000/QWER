@@ -592,7 +592,6 @@
     color: #cbd5e1;
   }
 
-  /* 网页正中央 2 秒自动消失提示弹窗 */
   .center-toast-overlay {
     position: fixed;
     inset: 0;
@@ -761,10 +760,10 @@
       ['K线与量价突破', '资金费率监控']
     ),
     makeAgent(
-      'zhenyingxiong', '真英雄', '风险分析师（Bear）',
+      'fengbaozhiyan', '风暴之眼', '风险分析师（Bear）',
       'anthropic', 'claude-3-7-sonnet-20250219',
       '排查流动性猎杀、假突破与突发风险。',
-      '你是风险分析师（真英雄），重点识别潜在陷阱与风险敞口。',
+      '你是风险分析师（风暴之眼），重点识别潜在陷阱与风险敞口。',
       ['清算热力图分析', '波动率预警']
     ),
     makeAgent(
@@ -791,16 +790,17 @@
   ];
 
   const STORAGE_KEYS = {
-    AGENTS: 'MULTI_AGENT_V4_AGENTS',
-    MODES: 'MULTI_AGENT_V4_MODES',
-    ROOMS: 'MULTI_AGENT_V4_ROOMS'
+    AGENTS: 'MULTI_AGENT_V5_AGENTS',
+    MODES: 'MULTI_AGENT_V5_MODES',
+    ROOMS: 'MULTI_AGENT_V5_ROOMS'
   };
 
   let agentsData = loadAgents();
   let modesData = loadModes();
   let chatRooms = ensureRoomsSynced(loadRooms());
 
-  let openGroups = new Set(['实时聊天', '模式选择']);
+  // 刷新或初始化时默认全部折叠
+  let openGroups = new Set();
   let openTabs = [PINNED_TAB];
   let activeTabKey = PINNED_TAB.key;
   let currentModeName = GROUP_CHAT_NAME;
@@ -813,6 +813,10 @@
   let activeRoomId = GROUP_ROOM_ID;
   let sendingChat = false;
   let toastTimer = null;
+
+  function migrateLegacyName(text) {
+    return String(text || '').replace(/真英雄/g, '风暴之眼');
+  }
 
   function showCenterFailureToast(agent, err) {
     const old = document.getElementById('centerFailureToast');
@@ -914,6 +918,9 @@
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed.map(a => ({
             ...a,
+            nickname: migrateLegacyName(a.nickname),
+            description: migrateLegacyName(a.description),
+            systemPrompt: migrateLegacyName(a.systemPrompt),
             modelStatus: a.modelStatus === 'green' ? 'green' : 'yellow',
             skills: Array.isArray(a.skills) ? a.skills : [],
             apiConfig: {
@@ -1776,7 +1783,6 @@
     }
   }
 
-  // 单次状态检测：成功亮绿灯；失败亮黄灯并在网页正中央弹出 2 秒诊断提示
   async function refreshAgentModelStatus() {
     const agent = getSelectedAgent();
     if (checkingAgentId) return;
