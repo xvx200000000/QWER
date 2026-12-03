@@ -824,13 +824,13 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
-          baseUrl: normalizeBaseUrl(parsed.baseUrl || 'http://149.248.38.159:8000'),
+          baseUrl: normalizeBaseUrl(parsed.baseUrl || 'https://jiushizhu.duckdns.org'),
           token: String(parsed.token || '')
         };
       }
     } catch (e) {}
     return {
-      baseUrl: 'http://149.248.38.159:8000',
+      baseUrl: 'https://jiushizhu.duckdns.org',
       token: ''
     };
   }
@@ -860,7 +860,7 @@
 
   function openBackendConfigPrompt() {
     const nextUrl = prompt(
-      '后端服务地址（例如 http://149.248.38.159:8000 或 https://你的域名）：',
+      '后端服务地址（例如 https://jiushizhu.duckdns.org）：',
       backendCfg.baseUrl || ''
     );
     if (nextUrl === null) return;
@@ -1762,8 +1762,11 @@
     isAgentEditing = false;
     saveAgents(false);
     saveModes(false);
-    await pushStateToBackend();
+    renderSidebar();
     renderWorkspace();
+    try {
+      await pushStateToBackend();
+    } catch (e) {}
   }
 
   function renderWorkspace() {
