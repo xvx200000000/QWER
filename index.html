@@ -272,6 +272,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    padding-bottom: 24px;
   }
   .acc-top-bar {
     background-color: #0f1a29;
@@ -293,7 +294,7 @@
     gap: 4px;
   }
   .acc-switch-btn {
-    padding: 6px 14px;
+    padding: 6px 16px;
     border-radius: 5px;
     border: none;
     background: transparent;
@@ -309,7 +310,7 @@
   }
   .acc-grid-main {
     display: grid;
-    grid-template-columns: 1.05fr 1.35fr;
+    grid-template-columns: 1fr 1.4fr;
     gap: 14px;
     align-items: start;
   }
@@ -420,13 +421,14 @@
     gap: 2px;
   }
   .mini-tab-btn {
-    padding: 3px 9px;
+    padding: 3px 8px;
     border: none;
     border-radius: 4px;
     background: transparent;
     color: #94a3b8;
     font-size: 11px;
     cursor: pointer;
+    white-space: nowrap;
   }
   .mini-tab-btn.active {
     background-color: #38bdf8;
@@ -434,16 +436,18 @@
     font-weight: bold;
   }
   .fund-summary-bar {
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
     gap: 8px;
+    background-color: #0b131e;
+    border: 1px solid #1e2d3d;
+    border-radius: 6px;
+    padding: 8px 10px;
     font-size: 12px;
-    color: #cbd5e1;
   }
   .fund-chart-svg {
     width: 100%;
-    height: 175px;
+    height: 185px;
     display: block;
     background-color: #0b131e;
     border: 1px solid #1e2d3d;
@@ -462,6 +466,250 @@
   .metric-sub {
     font-size: 11px;
     color: #94a3b8;
+  }
+
+  /* 欧易同款每日盈亏日历/柱状图模块 */
+  .okx-pnl-card {
+    background-color: #0f1a29;
+    border: 1px solid #1d2e42;
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .okx-pnl-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .okx-view-toggle {
+    display: inline-flex;
+    background-color: #09111b;
+    border: 1px solid #22354c;
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .okx-view-btn {
+    width: 34px;
+    height: 28px;
+    border-radius: 5px;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .okx-view-btn.active {
+    background-color: #16263a;
+    color: #f8fafc;
+    border: 1px solid #38bdf8;
+  }
+  .okx-month-btn {
+    background-color: #132133;
+    border: 1px solid #243952;
+    color: #e2e8f0;
+    border-radius: 6px;
+    padding: 5px 12px;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .okx-month-btn:hover {
+    border-color: #38bdf8;
+  }
+  .okx-cal-weekdays {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+    text-align: center;
+    font-size: 12px;
+    color: #64748b;
+    padding: 2px 0;
+  }
+  .okx-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, 1fr);
+    gap: 6px;
+  }
+  .okx-day-cell {
+    min-height: 54px;
+    border-radius: 7px;
+    padding: 6px 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: 0.12s;
+  }
+  .okx-day-cell.empty {
+    background: transparent;
+    cursor: default;
+  }
+  .okx-day-cell.future {
+    background-color: rgba(19, 33, 51, 0.35);
+    color: #64748b;
+  }
+  .okx-day-cell.flat {
+    background-color: #162334;
+    border-color: #223349;
+    color: #cbd5e1;
+  }
+  .okx-day-cell.profit {
+    background-color: rgba(16, 185, 129, 0.16);
+    border-color: rgba(16, 185, 129, 0.42);
+    color: #e2e8f0;
+  }
+  .okx-day-cell.loss {
+    background-color: rgba(239, 68, 68, 0.14);
+    border-color: rgba(239, 68, 68, 0.65);
+    color: #e2e8f0;
+  }
+  .okx-day-cell.selected {
+    box-shadow: 0 0 0 1.5px #38bdf8;
+  }
+  .okx-day-num {
+    font-size: 13px;
+    font-weight: bold;
+    line-height: 1.1;
+  }
+  .okx-day-val {
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .okx-today-underline {
+    width: 18px;
+    height: 2px;
+    border-radius: 2px;
+    background-color: #38bdf8;
+    margin-top: 2px;
+  }
+
+  /* 年月滚轮选择弹窗（复刻欧易底部选择器） */
+  .ym-modal-mask {
+    position: fixed;
+    inset: 0;
+    background-color: rgba(4, 9, 16, 0.72);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    z-index: 9998;
+  }
+  .ym-sheet {
+    width: 100%;
+    max-width: 520px;
+    background-color: #111c2b;
+    border-top: 1px solid #263a52;
+    border-radius: 16px 16px 0 0;
+    padding: 14px 18px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.6);
+  }
+  .ym-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background-color: #334e6e;
+    margin: 0 auto;
+  }
+  .ym-wheels {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .ym-wheel-col {
+    background-color: #0b131e;
+    border: 1px solid #1e3147;
+    border-radius: 10px;
+    max-height: 168px;
+    overflow-y: auto;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .ym-option {
+    text-align: center;
+    padding: 8px 6px;
+    border-radius: 7px;
+    font-size: 15px;
+    color: #64748b;
+    cursor: pointer;
+  }
+  .ym-option.active {
+    background-color: #16263a;
+    color: #f8fafc;
+    font-weight: bold;
+    border: 1px solid #2b4563;
+  }
+  .ym-confirm-btn {
+    width: 100%;
+    padding: 11px;
+    border-radius: 999px;
+    border: none;
+    background-color: #10b981;
+    color: #041f17;
+    font-size: 14px;
+    font-weight: bold;
+    cursor: pointer;
+  }
+
+  /* 底部盈利排名10 与 亏损排名10 */
+  .rank-grid-2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .rank-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .rank-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    background-color: #132133;
+    border: 1px solid #1e3147;
+    border-radius: 6px;
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+  .rank-no {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: bold;
+    background-color: #0b131e;
+    color: #94a3b8;
+    flex-shrink: 0;
+  }
+  .rank-no.top3-win {
+    background-color: rgba(16, 185, 129, 0.22);
+    color: #34d399;
+  }
+  .rank-no.top3-loss {
+    background-color: rgba(239, 68, 68, 0.22);
+    color: #f87171;
   }
 
   .wireframe-grid {
@@ -850,7 +1098,8 @@
   }
 
   @media (max-width: 960px) {
-    .acc-grid-main, .fund-bottom-grid { grid-template-columns: 1fr; }
+    .acc-grid-main, .fund-bottom-grid, .rank-grid-2 { grid-template-columns: 1fr; }
+    .fund-summary-bar { grid-template-columns: repeat(2, 1fr); }
   }
 
   @media (max-width: 768px) {
@@ -1018,7 +1267,7 @@
     MODES: 'MULTI_AGENT_V5_MODES',
     ROOMS: 'MULTI_AGENT_V5_ROOMS',
     BACKEND_CFG: 'MULTI_AGENT_V5_BACKEND_CFG',
-    ACCOUNT_SNAPSHOTS: 'MULTI_AGENT_V5_ACCOUNT_SNAPSHOTS'
+    ACCOUNT_SNAPSHOTS: 'MULTI_AGENT_V6_ACCOUNT_SNAPSHOTS'
   };
 
   // 接入真实后端后可将 ACCOUNT_USE_MOCK 改为 false
@@ -1042,48 +1291,113 @@
           day: {
             latestNv: 1.384,
             totalRoi: 38.4,
+            pnlAmount: 3420.50,
             netCashflow: 2000,
             points: [
-              { label: '11-28', nv: 1.05, roi: 5.0, cf: 0 },
-              { label: '11-29', nv: 1.12, roi: 12.0, cf: 0 },
-              { label: '11-30', nv: 1.09, roi: 9.0, cf: 2000 },
-              { label: '12-01', nv: 1.19, roi: 19.0, cf: 0 },
-              { label: '12-02', nv: 1.27, roi: 27.0, cf: 0 },
-              { label: '12-03', nv: 1.33, roi: 33.0, cf: 0 },
-              { label: '12-04', nv: 1.384, roi: 38.4, cf: 0 }
+              { label: '11-28', nv: 1.05, roi: 5.0, pnl: 420.0, cf: 0 },
+              { label: '11-29', nv: 1.12, roi: 12.0, pnl: 1010.0, cf: 0 },
+              { label: '11-30', nv: 1.09, roi: 9.0, pnl: 760.0, cf: 2000 },
+              { label: '12-01', nv: 1.19, roi: 19.0, pnl: 1790.0, cf: 0 },
+              { label: '12-02', nv: 1.27, roi: 27.0, pnl: 2540.0, cf: 0 },
+              { label: '12-03', nv: 1.33, roi: 33.0, pnl: 3010.0, cf: 0 },
+              { label: '12-04', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
+            ]
+          },
+          week: {
+            latestNv: 1.384,
+            totalRoi: 38.4,
+            pnlAmount: 3420.50,
+            netCashflow: 2000,
+            points: [
+              { label: '第45周', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 3000 },
+              { label: '第46周', nv: 1.08, roi: 8.0, pnl: 640.0, cf: 0 },
+              { label: '第47周', nv: 1.16, roi: 16.0, pnl: 1280.0, cf: 0 },
+              { label: '第48周', nv: 1.25, roi: 25.0, pnl: 2150.0, cf: 2000 },
+              { label: '第49周', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
             ]
           },
           month: {
             latestNv: 1.384,
             totalRoi: 38.4,
+            pnlAmount: 3420.50,
             netCashflow: 5000,
             points: [
-              { label: '2026-08', nv: 1.00, roi: 0.0, cf: 3000 },
-              { label: '2026-09', nv: 1.14, roi: 14.0, cf: 0 },
-              { label: '2026-10', nv: 1.22, roi: 22.0, cf: 2000 },
-              { label: '2026-11', nv: 1.09, roi: 9.0, cf: 0 },
-              { label: '2026-12', nv: 1.384, roi: 38.4, cf: 0 }
+              { label: '2026-08', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 3000 },
+              { label: '2026-09', nv: 1.14, roi: 14.0, pnl: 1120.0, cf: 0 },
+              { label: '2026-10', nv: 1.22, roi: 22.0, pnl: 1860.0, cf: 2000 },
+              { label: '2026-11', nv: 1.09, roi: 9.0, pnl: 760.0, cf: 0 },
+              { label: '2026-12', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
             ]
           },
-          year: {
+          quarter: {
             latestNv: 1.384,
             totalRoi: 38.4,
+            pnlAmount: 3420.50,
             netCashflow: 8000,
             points: [
-              { label: '2024', nv: 0.92, roi: -8.0, cf: 3000 },
-              { label: '2025', nv: 1.18, roi: 18.0, cf: 5000 },
-              { label: '2026', nv: 1.384, roi: 38.4, cf: 0 }
+              { label: '2026 Q1', nv: 0.96, roi: -4.0, pnl: -320.0, cf: 3000 },
+              { label: '2026 Q2', nv: 1.11, roi: 11.0, pnl: 940.0, cf: 3000 },
+              { label: '2026 Q3', nv: 1.21, roi: 21.0, pnl: 1780.0, cf: 2000 },
+              { label: '2026 Q4', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
             ]
           }
         },
         winRate: {
-          today: { rate: 66.7, wins: 4, total: 6 },
-          total: { rate: 57.5, wins: 46, total: 80 }
+          day: { rate: 66.7, wins: 4, total: 6 },
+          week: { rate: 61.9, wins: 13, total: 21 },
+          month: { rate: 58.6, wins: 34, total: 58 },
+          quarter: { rate: 57.5, wins: 46, total: 80 }
         },
         plr: {
-          today: { ratio: 2.40, avgWin: 312.0, avgLoss: 130.0 },
-          total: { ratio: 2.15, avgWin: 279.5, avgLoss: 130.0 }
-        }
+          day: { ratio: 2.40, avgWin: 312.0, avgLoss: 130.0 },
+          week: { ratio: 2.28, avgWin: 296.4, avgLoss: 130.0 },
+          month: { ratio: 2.19, avgWin: 284.7, avgLoss: 130.0 },
+          quarter: { ratio: 2.15, avgWin: 279.5, avgLoss: 130.0 }
+        },
+        dailyCalendar: {
+          '2026-12': {
+            asOfDate: '2026/12/04',
+            periodPnl: 1284.60,
+            days: {
+              1: 210.40,
+              2: 486.20,
+              3: -192.00,
+              4: 780.00
+            }
+          },
+          '2026-11': {
+            asOfDate: '2026/11/30',
+            periodPnl: -412.30,
+            days: {
+              2: 145.0, 5: -320.5, 8: 410.0, 11: 95.2, 14: -580.0,
+              18: 260.0, 21: 180.0, 25: -712.0, 28: 110.0
+            }
+          }
+        },
+        topWins: [
+          { symbol: 'BTCUSDT', side: '做多 20x', pnl: 1420.50, roi: 68.4, time: '12-04 14:22' },
+          { symbol: 'SOLUSDT', side: '做多 15x', pnl: 980.00, roi: 52.1, time: '12-02 21:08' },
+          { symbol: 'ETHUSDT', side: '做空 20x', pnl: 845.20, roi: 44.0, time: '11-29 19:45' },
+          { symbol: 'DOGEUSDT', side: '做多 10x', pnl: 690.80, roi: 39.5, time: '11-26 11:12' },
+          { symbol: 'SUIUSDT', side: '做多 15x', pnl: 612.40, roi: 35.2, time: '11-23 16:30' },
+          { symbol: 'XRPUSDT', side: '做多 20x', pnl: 540.00, roi: 31.8, time: '11-20 09:50' },
+          { symbol: 'BTCUSDT', side: '做空 20x', pnl: 495.60, roi: 28.4, time: '11-18 22:14' },
+          { symbol: 'AVAXUSDT', side: '做多 15x', pnl: 430.10, roi: 25.0, time: '11-15 13:40' },
+          { symbol: 'LINKUSDT', side: '做多 10x', pnl: 388.00, roi: 22.3, time: '11-12 17:05' },
+          { symbol: 'PEPEUSDT', side: '做多 10x', pnl: 342.90, roi: 19.8, time: '11-09 20:19' }
+        ],
+        topLosses: [
+          { symbol: 'BTCUSDT', side: '做空 25x', pnl: -712.00, roi: -38.6, time: '11-25 23:10' },
+          { symbol: 'ETHUSDT', side: '做多 20x', pnl: -580.00, roi: -31.2, time: '11-14 15:48' },
+          { symbol: 'SOLUSDT', side: '做多 20x', pnl: -410.50, roi: -24.5, time: '11-05 10:33' },
+          { symbol: 'ORDIUSDT', side: '做多 15x', pnl: -320.50, roi: -21.0, time: '11-05 18:20' },
+          { symbol: 'WIFUSDT', side: '做空 10x', pnl: -265.00, roi: -18.4, time: '10-29 14:02' },
+          { symbol: 'BNBUSDT', side: '做空 20x', pnl: -218.40, roi: -15.1, time: '10-24 21:55' },
+          { symbol: 'ADAUSDT', side: '做多 15x', pnl: -192.00, roi: -13.6, time: '12-03 08:41' },
+          { symbol: 'ARBUSDT', side: '做多 15x', pnl: -168.00, roi: -12.0, time: '10-19 16:12' },
+          { symbol: 'OPUSDT', side: '做空 10x', pnl: -145.20, roi: -10.4, time: '10-14 11:27' },
+          { symbol: 'APTUSDT', side: '做多 10x', pnl: -128.00, roi: -9.2, time: '10-10 19:03' }
+        ]
       }
     },
     okx: {
@@ -1101,46 +1415,109 @@
           day: {
             latestNv: 1.162,
             totalRoi: 16.2,
+            pnlAmount: -3116.89,
             netCashflow: -500,
             points: [
-              { label: '11-28', nv: 1.02, roi: 2.0, cf: 0 },
-              { label: '11-29', nv: 1.08, roi: 8.0, cf: 0 },
-              { label: '11-30', nv: 1.11, roi: 11.0, cf: 0 },
-              { label: '12-01', nv: 1.06, roi: 6.0, cf: -500 },
-              { label: '12-02', nv: 1.13, roi: 13.0, cf: 0 },
-              { label: '12-03', nv: 1.19, roi: 19.0, cf: 0 },
-              { label: '12-04', nv: 1.162, roi: 16.2, cf: 0 }
+              { label: '11-28', nv: 1.02, roi: 2.0, pnl: 140.0, cf: 0 },
+              { label: '11-29', nv: 1.08, roi: 8.0, pnl: 560.0, cf: 0 },
+              { label: '11-30', nv: 1.11, roi: 11.0, pnl: 770.0, cf: 0 },
+              { label: '12-01', nv: 1.11, roi: 11.0, pnl: 0.0, cf: 0 },
+              { label: '12-02', nv: 1.12, roi: 12.0, pnl: 62.18, cf: 0 },
+              { label: '12-03', nv: 0.89, roi: -11.0, pnl: -3116.89, cf: 0 },
+              { label: '12-04', nv: 1.162, roi: 16.2, pnl: -3116.89, cf: 0 }
+            ]
+          },
+          week: {
+            latestNv: 1.162,
+            totalRoi: 16.2,
+            pnlAmount: 1120.40,
+            netCashflow: 1500,
+            points: [
+              { label: '第45周', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
+              { label: '第46周', nv: 1.05, roi: 5.0, pnl: 340.0, cf: 0 },
+              { label: '第47周', nv: 1.11, roi: 11.0, pnl: 750.0, cf: -500 },
+              { label: '第48周', nv: 1.18, roi: 18.0, pnl: 1260.0, cf: 0 },
+              { label: '第49周', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
             ]
           },
           month: {
             latestNv: 1.162,
             totalRoi: 16.2,
+            pnlAmount: 1120.40,
             netCashflow: 1500,
             points: [
-              { label: '2026-09', nv: 1.00, roi: 0.0, cf: 2000 },
-              { label: '2026-10', nv: 1.09, roi: 9.0, cf: 0 },
-              { label: '2026-11', nv: 1.19, roi: 19.0, cf: -500 },
-              { label: '2026-12', nv: 1.162, roi: 16.2, cf: 0 }
+              { label: '2026-09', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
+              { label: '2026-10', nv: 1.09, roi: 9.0, pnl: 620.0, cf: 0 },
+              { label: '2026-11', nv: 1.19, roi: 19.0, pnl: 1320.0, cf: -500 },
+              { label: '2026-12', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
             ]
           },
-          year: {
+          quarter: {
             latestNv: 1.162,
             totalRoi: 16.2,
+            pnlAmount: 1120.40,
             netCashflow: 2000,
             points: [
-              { label: '2025', nv: 1.04, roi: 4.0, cf: 2000 },
-              { label: '2026', nv: 1.162, roi: 16.2, cf: 0 }
+              { label: '2026 Q2', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
+              { label: '2026 Q3', nv: 1.09, roi: 9.0, pnl: 620.0, cf: 0 },
+              { label: '2026 Q4', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
             ]
           }
         },
         winRate: {
-          today: { rate: 50.0, wins: 2, total: 4 },
-          total: { rate: 53.8, wins: 28, total: 52 }
+          day: { rate: 50.0, wins: 2, total: 4 },
+          week: { rate: 52.9, wins: 9, total: 17 },
+          month: { rate: 53.8, wins: 28, total: 52 },
+          quarter: { rate: 54.4, wins: 49, total: 90 }
         },
         plr: {
-          today: { ratio: 1.85, avgWin: 222.0, avgLoss: 120.0 },
-          total: { ratio: 1.92, avgWin: 211.2, avgLoss: 110.0 }
-        }
+          day: { ratio: 1.85, avgWin: 222.0, avgLoss: 120.0 },
+          week: { ratio: 1.90, avgWin: 218.5, avgLoss: 115.0 },
+          month: { ratio: 1.92, avgWin: 211.2, avgLoss: 110.0 },
+          quarter: { ratio: 1.98, avgWin: 217.8, avgLoss: 110.0 }
+        },
+        dailyCalendar: {
+          '2026-12': {
+            asOfDate: '2026/12/03',
+            periodPnl: -3116.89,
+            days: {
+              1: 0.00,
+              2: 62.18,
+              3: -3179.07
+            }
+          },
+          '2026-11': {
+            asOfDate: '2026/11/30',
+            periodPnl: 742.50,
+            days: {
+              3: 185.0, 7: 310.0, 12: -140.0, 16: 290.0, 22: 197.5, 27: -100.0
+            }
+          }
+        },
+        topWins: [
+          { symbol: 'ETH-USDT-SWAP', side: '做多 25x', pnl: 890.40, roi: 56.2, time: '11-28 20:15' },
+          { symbol: 'BTC-USDT-SWAP', side: '做多 20x', pnl: 740.00, roi: 43.8, time: '11-24 16:40' },
+          { symbol: 'SOL-USDT-SWAP', side: '做空 20x', pnl: 615.20, roi: 38.0, time: '11-19 12:18' },
+          { symbol: 'SUI-USDT-SWAP', side: '做多 15x', pnl: 512.00, roi: 32.4, time: '11-15 09:30' },
+          { symbol: 'DOGE-USDT-SWAP', side: '做多 10x', pnl: 448.60, roi: 28.9, time: '11-11 22:05' },
+          { symbol: 'XRP-USDT-SWAP', side: '做多 20x', pnl: 390.00, roi: 25.1, time: '11-08 14:44' },
+          { symbol: 'ETH-USDT-SWAP', side: '做空 20x', pnl: 342.50, roi: 21.7, time: '11-04 18:12' },
+          { symbol: 'TON-USDT-SWAP', side: '做多 10x', pnl: 298.00, roi: 19.2, time: '10-30 11:50' },
+          { symbol: 'AVAX-USDT-SWAP', side: '做多 15x', pnl: 260.40, roi: 16.8, time: '10-25 15:36' },
+          { symbol: 'LINK-USDT-SWAP', side: '做多 10x', pnl: 215.00, roi: 14.0, time: '10-20 19:22' }
+        ],
+        topLosses: [
+          { symbol: 'ETH-USDT-SWAP', side: '做多 25x', pnl: -3179.07, roi: -64.5, time: '12-03 17:42' },
+          { symbol: 'BTC-USDT-SWAP', side: '做空 25x', pnl: -520.00, roi: -31.8, time: '11-12 21:10' },
+          { symbol: 'SOL-USDT-SWAP', side: '做多 20x', pnl: -365.40, roi: -23.4, time: '11-06 13:25' },
+          { symbol: 'PEPE-USDT-SWAP', side: '做多 15x', pnl: -290.00, roi: -19.5, time: '10-28 09:14' },
+          { symbol: 'ORDI-USDT-SWAP', side: '做空 15x', pnl: -242.80, roi: -16.8, time: '10-22 23:01' },
+          { symbol: 'WIF-USDT-SWAP', side: '做多 10x', pnl: -198.50, roi: -14.2, time: '10-17 16:48' },
+          { symbol: 'ARB-USDT-SWAP', side: '做多 15x', pnl: -174.00, roi: -12.6, time: '10-13 10:39' },
+          { symbol: 'OP-USDT-SWAP', side: '做空 10x', pnl: -152.30, roi: -11.0, time: '10-09 14:55' },
+          { symbol: 'APT-USDT-SWAP', side: '做多 10x', pnl: -130.00, roi: -9.5, time: '10-05 20:11' },
+          { symbol: 'NEAR-USDT-SWAP', side: '做多 10x', pnl: -112.00, roi: -8.1, time: '10-01 12:07' }
+        ]
       }
     }
   };
@@ -1149,6 +1526,17 @@
     const d = new Date(ts);
     const pad = (n) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function formatCompactCalVal(val) {
+    const num = Number(val || 0);
+    if (Math.abs(num) < 0.005) return '0.00';
+    const sign = num > 0 ? '+' : '-';
+    const abs = Math.abs(num);
+    if (abs >= 1000) {
+      return `${sign}${(abs / 1000).toFixed(1)}K`;
+    }
+    return `${sign}${abs.toFixed(2)}`;
   }
 
   function loadAccountSnapshots() {
@@ -1170,11 +1558,20 @@
 
   let accountSnapshots = loadAccountSnapshots();
   let selectedExchange = 'binance'; // 'binance' | 'okx'
-  let accKlinePeriod = 'day'; // 'day' | 'month' | 'year'
-  let accWinrateScope = 'today'; // 'today' | 'total'
-  let accPlrScope = 'today'; // 'today' | 'total'
+  let accKlinePeriod = 'day'; // 'day' | 'week' | 'month' | 'quarter'
+  let accChartMetric = 'nv'; // 'nv' | 'roi' | 'pnl'
+  let accWinrateScope = 'day'; // 'day' | 'week' | 'month' | 'quarter'
+  let accPlrScope = 'day'; // 'day' | 'week' | 'month' | 'quarter'
   let accChartHoverText = '';
   let syncingAccountStats = false;
+
+  // 每日盈亏日历状态
+  let calSelectedYm = '2026-12';
+  let calViewMode = 'calendar'; // 'calendar' | 'bar'
+  let calSelectedDay = 4;
+  let ymPickerOpen = false;
+  let ymPickerYear = 2026;
+  let ymPickerMonth = 12;
 
   async function buildSnapshotForExchange(exchange) {
     if (!ACCOUNT_USE_MOCK && backendCfg.baseUrl) {
@@ -1288,6 +1685,12 @@
     return `${sign}${num.toFixed(2)} U`;
   }
 
+  function formatSignedDollar(val) {
+    const num = Number(val || 0);
+    const absStr = Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return num < 0 ? `-$${absStr}` : (num > 0 ? `+$${absStr}` : `$0.00`);
+  }
+
   function formatPlainU(val) {
     return `${Number(val || 0).toFixed(2)} U`;
   }
@@ -1336,6 +1739,213 @@
     }).join('');
   }
 
+  function renderOkxDailyPnlSection(stats) {
+    const [yrStr, moStr] = calSelectedYm.split('-');
+    const year = Number(yrStr) || 2026;
+    const month = Number(moStr) || 12;
+    const calMap = (stats && stats.dailyCalendar) || {};
+    const monthRecord = calMap[calSelectedYm] || {
+      asOfDate: `${year}/${String(month).padStart(2, '0')}/01`,
+      periodPnl: 0,
+      days: {}
+    };
+    const daysData = monthRecord.days || {};
+    const daysInMonth = new Date(year, month, 0).getDate();
+    // Monday-first offset: 0 (Mon) .. 6 (Sun)
+    const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
+
+    const todayYear = 2026, todayMonth = 12, todayDay = 4;
+    const periodPnlVal = Number(monthRecord.periodPnl || 0);
+    const periodPnlClass = periodPnlVal > 0 ? 'text-up' : (periodPnlVal < 0 ? 'text-down' : '');
+
+    let bodyHtml = '';
+    if (calViewMode === 'calendar') {
+      const cells = [];
+      for (let i = 0; i < firstWeekday; i++) {
+        cells.push(`<div class="okx-day-cell empty"></div>`);
+      }
+      for (let d = 1; d <= daysInMonth; d++) {
+        const hasVal = Object.prototype.hasOwnProperty.call(daysData, d);
+        const val = hasVal ? Number(daysData[d]) : null;
+        const isToday = (year === todayYear && month === todayMonth && d === todayDay);
+        const isFuture = (year === todayYear && month === todayMonth && d > todayDay);
+        let cls = 'future';
+        let subHtml = '';
+        if (hasVal) {
+          if (val > 0.005) {
+            cls = 'profit';
+            subHtml = `<span class="okx-day-val text-up">${formatCompactCalVal(val)}</span>`;
+          } else if (val < -0.005) {
+            cls = 'loss';
+            subHtml = `<span class="okx-day-val text-down">${formatCompactCalVal(val)}</span>`;
+          } else {
+            cls = 'flat';
+            subHtml = `<span class="okx-day-val" style="color:#94a3b8;">0.00</span>`;
+          }
+        } else if (!isFuture && (year < todayYear || (year === todayYear && month < todayMonth))) {
+          cls = 'flat';
+          subHtml = `<span class="okx-day-val" style="color:#64748b;">0.00</span>`;
+        }
+        const selectedCls = calSelectedDay === d ? 'selected' : '';
+        const underlineHtml = isToday ? `<span class="okx-today-underline"></span>` : '';
+        cells.push(`
+          <div class="okx-day-cell ${cls} ${selectedCls}" onclick="selectCalDay(${d})">
+            <span class="okx-day-num">${d}</span>
+            ${subHtml}
+            ${underlineHtml}
+          </div>
+        `);
+      }
+      bodyHtml = `
+        <div class="okx-cal-weekdays">
+          <span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span>
+        </div>
+        <div class="okx-cal-grid">${cells.join('')}</div>
+      `;
+    } else {
+      // 柱状图视图
+      const entries = [];
+      for (let d = 1; d <= daysInMonth; d++) {
+        if (Object.prototype.hasOwnProperty.call(daysData, d)) {
+          entries.push({ day: d, val: Number(daysData[d]) });
+        }
+      }
+      const maxAbs = Math.max(...entries.map(e => Math.abs(e.val)), 1);
+      const barsHtml = entries.length
+        ? entries.map(e => {
+            const pct = Math.max(Math.round((Math.abs(e.val) / maxAbs) * 100), 6);
+            const color = e.val >= 0 ? '#10b981' : '#ef4444';
+            return `
+              <div style="display:flex;align-items:center;gap:8px;font-size:12px;">
+                <span style="width:48px;color:#94a3b8;">${String(month).padStart(2, '0')}-${String(e.day).padStart(2, '0')}</span>
+                <div style="flex:1;height:14px;background:#0b131e;border-radius:4px;overflow:hidden;border:1px solid #1e2d3d;">
+                  <div style="width:${pct}%;height:100%;background:${color};"></div>
+                </div>
+                <span style="width:82px;text-align:right;font-weight:bold;color:${color};">${formatSignedU(e.val)}</span>
+              </div>
+            `;
+          }).join('')
+        : `<div style="font-size:12px;color:#64748b;padding:16px 0;text-align:center;">该月份暂无每日盈亏记录</div>`;
+      bodyHtml = `<div style="display:flex;flex-direction:column;gap:8px;padding:6px 0;">${barsHtml}</div>`;
+    }
+
+    const selectedDayVal = Object.prototype.hasOwnProperty.call(daysData, calSelectedDay)
+      ? formatSignedU(daysData[calSelectedDay])
+      : '0.00 U（无已实现盈亏）';
+
+    return `
+      <div class="okx-pnl-card">
+        <div class="okx-pnl-header">
+          <div>
+            <div style="font-size:15px;font-weight:bold;color:#f8fafc;">每日盈亏 <span style="font-size:12px;color:#64748b;">ⓘ</span></div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:6px;">截至 ${escapeHtml(monthRecord.asOfDate)} 的收益额</div>
+            <div class="${periodPnlClass}" style="font-size:24px;font-weight:bold;margin-top:2px;font-variant-numeric:tabular-nums;">
+              ${formatSignedDollar(periodPnlVal)}
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;align-items:flex-end;gap:10px;">
+            <div class="okx-view-toggle">
+              <button type="button" class="okx-view-btn ${calViewMode === 'calendar' ? 'active' : ''}" title="日历视图" onclick="switchCalViewMode('calendar')">📅</button>
+              <button type="button" class="okx-view-btn ${calViewMode === 'bar' ? 'active' : ''}" title="柱状图视图" onclick="switchCalViewMode('bar')">📊</button>
+            </div>
+            <button type="button" class="okx-month-btn" onclick="openYmPicker()">
+              <span>‹</span>
+              <span>${escapeHtml(calSelectedYm)}</span>
+            </button>
+          </div>
+        </div>
+
+        ${bodyHtml}
+
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94a3b8;border-top:1px solid #1e2d3d;padding-top:8px;flex-wrap:wrap;gap:6px;">
+          <span>选中日期（${calSelectedYm}-${String(calSelectedDay).padStart(2, '0')}）：<strong style="color:#e2e8f0;">${selectedDayVal}</strong></span>
+          <span>点击右上角 <strong style="color:#e2e8f0;">‹ ${escapeHtml(calSelectedYm)}</strong> 可滚轮切换任意年月</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTop10RankingsSection(stats) {
+    const topWins = (stats && stats.topWins) || [];
+    const topLosses = (stats && stats.topLosses) || [];
+
+    const renderRows = (list, isWin) => {
+      if (!list.length) {
+        return `<div style="font-size:12px;color:#64748b;padding:12px 0;text-align:center;">暂无记录</div>`;
+      }
+      return list.slice(0, 10).map((item, idx) => {
+        const noCls = idx < 3 ? (isWin ? 'top3-win' : 'top3-loss') : '';
+        const valCls = isWin ? 'text-up' : 'text-down';
+        const roiSign = item.roi >= 0 ? '+' : '';
+        return `
+          <div class="rank-item">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span class="rank-no ${noCls}">${idx + 1}</span>
+              <div style="min-width:0;">
+                <div style="font-weight:bold;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
+                  ${escapeHtml(item.symbol)} <span style="font-size:11px;color:#94a3b8;font-weight:normal;">${escapeHtml(item.side)}</span>
+                </div>
+                <div style="font-size:11px;color:#64748b;">平仓时间 ${escapeHtml(item.time)}</div>
+              </div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div class="font-weight:bold ${valCls}" style="font-weight:bold;">${formatSignedU(item.pnl)}</div>
+              <div style="font-size:11px;" class="${valCls}">${roiSign}${Number(item.roi).toFixed(1)}%</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    };
+
+    return `
+      <div class="rank-grid-2">
+        <div class="acc-card">
+          <div class="acc-card-head">
+            <div class="acc-card-title">🏆 盈利排名 Top 10</div>
+            <span style="font-size:11px;color:#34d399;">按单笔已实现盈利降序</span>
+          </div>
+          <div class="rank-list">${renderRows(topWins, true)}</div>
+        </div>
+
+        <div class="acc-card">
+          <div class="acc-card-head">
+            <div class="acc-card-title">📉 亏损排名 Top 10</div>
+            <span style="font-size:11px;color:#f87171;">按单笔已实现亏损降序</span>
+          </div>
+          <div class="rank-list">${renderRows(topLosses, false)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderYmPickerModal() {
+    if (!ymPickerOpen) return '';
+    const years = [2024, 2025, 2026];
+    const months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+    return `
+      <div class="ym-modal-mask" onclick="closeYmPicker(event)">
+        <div class="ym-sheet" onclick="event.stopPropagation()">
+          <div class="ym-handle"></div>
+          <div style="text-align:center;font-size:13px;color:#94a3b8;">选择年份与月份</div>
+          <div class="ym-wheels">
+            <div class="ym-wheel-col">
+              ${years.map(y => `
+                <div class="ym-option ${ymPickerYear === y ? 'active' : ''}" onclick="selectPickerYear(${y})">${y}</div>
+              `).join('')}
+            </div>
+            <div class="ym-wheel-col">
+              ${months.map(m => `
+                <div class="ym-option ${ymPickerMonth === m ? 'active' : ''}" onclick="selectPickerMonth(${m})">${String(m).padStart(2, '0')}</div>
+              `).join('')}
+            </div>
+          </div>
+          <button type="button" class="ym-confirm-btn" onclick="confirmYmPicker()">确认</button>
+        </div>
+      </div>
+    `;
+  }
+
   function renderAccountStatusWorkspace() {
     const exMeta = MOCK_ACCOUNT_TEMPLATES[selectedExchange] || MOCK_ACCOUNT_TEMPLATES.binance;
     const snap = accountSnapshots[selectedExchange] || {
@@ -1344,21 +1954,25 @@
     };
     const stats = snap.stats;
     const kSeries = stats.kline[accKlinePeriod] || stats.kline.day;
-    const wr = stats.winRate[accWinrateScope] || stats.winRate.today;
-    const plr = stats.plr[accPlrScope] || stats.plr.today;
+    const wr = stats.winRate[accWinrateScope] || stats.winRate.day;
+    const plr = stats.plr[accPlrScope] || stats.plr.day;
 
     const pts = kSeries.points || [];
-    const w = 600, h = 175, padX = 28, padY = 18;
-    const vals = pts.map(p => p.nv);
+    const w = 600, h = 185, padX = 28, padY = 20;
+    const vals = pts.map(p => accChartMetric === 'nv' ? Number(p.nv) : (accChartMetric === 'roi' ? Number(p.roi) : Number(p.pnl || 0)));
     const minV = Math.min(...vals);
     const maxV = Math.max(...vals);
-    const span = (maxV - minV) || 0.05;
+    const span = (maxV - minV) || (accChartMetric === 'nv' ? 0.05 : 10);
 
     const coords = pts.map((p, idx) => {
+      const rawVal = vals[idx];
       const x = padX + (idx * (w - padX * 2)) / Math.max(pts.length - 1, 1);
-      const y = padY + (1 - (p.nv - minV) / span) * (h - padY * 2);
-      return { x, y, p };
+      const y = padY + (1 - (rawVal - minV) / span) * (h - padY * 2);
+      return { x, y, p, rawVal };
     });
+
+    const lineColor = accChartMetric === 'pnl' && Number(kSeries.pnlAmount || 0) < 0 ? '#f87171' : '#10b981';
+    const areaColor = accChartMetric === 'pnl' && Number(kSeries.pnlAmount || 0) < 0 ? 'rgba(248, 113, 113, 0.14)' : 'rgba(16, 185, 129, 0.14)';
 
     const polyPoints = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
     const areaPath = coords.length
@@ -1367,22 +1981,23 @@
 
     const circlesSvg = coords.map((c, idx) => {
       const hasCf = Number(c.p.cf || 0) !== 0;
-      const fill = hasCf ? '#f59e0b' : '#10b981';
+      const fill = hasCf ? '#f59e0b' : lineColor;
       const r = hasCf ? 5.5 : 3.5;
-      const cfInfo = hasCf ? ` · 出入金 ${formatSignedU(c.p.cf)}` : '';
-      const infoText = `${c.p.label}｜净值 ${Number(c.p.nv).toFixed(3)}｜收益率（含出入金修正） ${c.p.roi >= 0 ? '+' : ''}${Number(c.p.roi).toFixed(1)}%${cfInfo}`;
-      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" style="cursor:pointer;" onmouseenter="setAccChartHover(${idx})" onclick="setAccChartHover(${idx})" data-hover="${escapeHtml(infoText)}"></circle>`;
+      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" style="cursor:pointer;" onmouseenter="setAccChartHover(${idx})" onclick="setAccChartHover(${idx})"></circle>`;
     }).join('');
 
     const roiColor = kSeries.totalRoi >= 0 ? 'text-up' : 'text-down';
     const roiSign = kSeries.totalRoi >= 0 ? '+' : '';
+    const pnlAmt = Number(kSeries.pnlAmount || 0);
+    const pnlColor = pnlAmt >= 0 ? 'text-up' : 'text-down';
 
     return `
       <div class="acc-panel">
+        <!-- 顶部：币安 / 欧易 独立切换 -->
         <div class="acc-top-bar">
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <strong style="font-size:15px;color:#f8fafc;">账户状态控制面板</strong>
-            <span style="font-size:12px;color:#34d399;">当前查看：${escapeHtml(exMeta.name)}</span>
+            <strong style="font-size:15px;color:#f8fafc;">账户总览状态</strong>
+            <span style="font-size:12px;color:#34d399;">当前交易所：${escapeHtml(exMeta.name)}</span>
           </div>
           <div class="acc-exchange-switch">
             <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
@@ -1390,6 +2005,7 @@
           </div>
         </div>
 
+        <!-- 上半部分：【当前持仓】实时刷新 + 【资金状态】6小时快照 -->
         <div class="acc-grid-main">
           <!-- 左栏：【当前持仓】实时刷新 -->
           <div class="acc-card">
@@ -1438,44 +2054,67 @@
               </div>
             </div>
 
-            <!-- 1. 交易所账户资金净值走势图（收益率含出入金修正，日K / 月K / 年K） -->
+            <!-- 1. 净值 / 收益率 / 收益额 走势图（日 / 周 / 月 / 季度，含出入金修正） -->
             <div class="fund-subbox">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 资金净值与收益率走势（含出入金修正）</span>
-                <div class="mini-tabs">
-                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'day' ? 'active' : ''}" onclick="switchAccKline('day')">日K</button>
-                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'month' ? 'active' : ''}" onclick="switchAccKline('month')">月K</button>
-                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'year' ? 'active' : ''}" onclick="switchAccKline('year')">年K</button>
+                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 净值 · 收益率 · 收益额走势（含出入金修正）</span>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <div class="mini-tabs">
+                    <button type="button" class="mini-tab-btn ${accChartMetric === 'nv' ? 'active' : ''}" onclick="switchAccChartMetric('nv')">净值</button>
+                    <button type="button" class="mini-tab-btn ${accChartMetric === 'roi' ? 'active' : ''}" onclick="switchAccChartMetric('roi')">收益率</button>
+                    <button type="button" class="mini-tab-btn ${accChartMetric === 'pnl' ? 'active' : ''}" onclick="switchAccChartMetric('pnl')">收益额</button>
+                  </div>
+                  <div class="mini-tabs">
+                    <button type="button" class="mini-tab-btn ${accKlinePeriod === 'day' ? 'active' : ''}" onclick="switchAccKline('day')">日</button>
+                    <button type="button" class="mini-tab-btn ${accKlinePeriod === 'week' ? 'active' : ''}" onclick="switchAccKline('week')">周</button>
+                    <button type="button" class="mini-tab-btn ${accKlinePeriod === 'month' ? 'active' : ''}" onclick="switchAccKline('month')">月</button>
+                    <button type="button" class="mini-tab-btn ${accKlinePeriod === 'quarter' ? 'active' : ''}" onclick="switchAccKline('quarter')">季度</button>
+                  </div>
                 </div>
               </div>
 
               <div class="fund-summary-bar">
-                <span>净值: <strong>${Number(kSeries.latestNv).toFixed(3)}</strong></span>
-                <span>收益率: <strong class="${roiColor}">${roiSign}${Number(kSeries.totalRoi).toFixed(1)}%</strong></span>
-                <span>累计净出入金: <strong class="text-warn">${formatSignedU(kSeries.netCashflow)}</strong></span>
+                <div>
+                  <div style="font-size:11px;color:#64748b;">当前净值</div>
+                  <strong>${Number(kSeries.latestNv).toFixed(3)}</strong>
+                </div>
+                <div>
+                  <div style="font-size:11px;color:#64748b;">收益率(含出入金)</div>
+                  <strong class="${roiColor}">${roiSign}${Number(kSeries.totalRoi).toFixed(1)}%</strong>
+                </div>
+                <div>
+                  <div style="font-size:11px;color:#64748b;">区间收益额</div>
+                  <strong class="${pnlColor}">${formatSignedU(pnlAmt)}</strong>
+                </div>
+                <div>
+                  <div style="font-size:11px;color:#64748b;">累计净出入金</div>
+                  <strong class="text-warn">${formatSignedU(kSeries.netCashflow)}</strong>
+                </div>
               </div>
 
               <svg class="fund-chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
                 <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#1e2d3d" stroke-dasharray="4 4"></line>
-                <path d="${areaPath}" fill="rgba(16, 185, 129, 0.14)"></path>
-                <polyline fill="none" stroke="#10b981" stroke-width="2.5" points="${polyPoints}"></polyline>
+                <path d="${areaPath}" fill="${areaColor}"></path>
+                <polyline fill="none" stroke="${lineColor}" stroke-width="2.5" points="${polyPoints}"></polyline>
                 ${circlesSvg}
               </svg>
 
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#94a3b8;">
-                <span id="accChartHoverText">${escapeHtml(accChartHoverText || '悬停或点击节点查看净值、出入金修正收益率与出入金变动（琥珀点为有出入金节点）')}</span>
+                <span id="accChartHoverText">${escapeHtml(accChartHoverText || '悬停或点击节点同步查看净值、收益率（含出入金修正）、收益额与出入金变动')}</span>
                 <span>${pts.length ? `${escapeHtml(pts[0].label)} ~ ${escapeHtml(pts[pts.length - 1].label)}` : ''}</span>
               </div>
             </div>
 
-            <!-- 2. 胜率比（当日 / 总胜率） & 3. 盈亏比（当日 / 总盈亏比） -->
+            <!-- 2. 胜率比（日 / 周 / 月 / 季度） & 3. 盈亏比（日 / 周 / 月 / 季度） -->
             <div class="fund-bottom-grid">
               <div class="fund-subbox">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">2. 胜率比</span>
                   <div class="mini-tabs">
-                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'today' ? 'active' : ''}" onclick="switchAccWinrate('today')">当日</button>
-                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'total' ? 'active' : ''}" onclick="switchAccWinrate('total')">总胜率</button>
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'day' ? 'active' : ''}" onclick="switchAccWinrate('day')">日</button>
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'week' ? 'active' : ''}" onclick="switchAccWinrate('week')">周</button>
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'month' ? 'active' : ''}" onclick="switchAccWinrate('month')">月</button>
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'quarter' ? 'active' : ''}" onclick="switchAccWinrate('quarter')">季度</button>
                   </div>
                 </div>
                 <div class="metric-big ${wr.rate >= 50 ? 'text-up' : 'text-warn'}">${Number(wr.rate).toFixed(1)}%</div>
@@ -1483,11 +2122,13 @@
               </div>
 
               <div class="fund-subbox">
-                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
                   <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">3. 盈亏比</span>
                   <div class="mini-tabs">
-                    <button type="button" class="mini-tab-btn ${accPlrScope === 'today' ? 'active' : ''}" onclick="switchAccPlr('today')">当日</button>
-                    <button type="button" class="mini-tab-btn ${accPlrScope === 'total' ? 'active' : ''}" onclick="switchAccPlr('total')">总盈亏比</button>
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'day' ? 'active' : ''}" onclick="switchAccPlr('day')">日</button>
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'week' ? 'active' : ''}" onclick="switchAccPlr('week')">周</button>
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'month' ? 'active' : ''}" onclick="switchAccPlr('month')">月</button>
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'quarter' ? 'active' : ''}" onclick="switchAccPlr('quarter')">季度</button>
                   </div>
                 </div>
                 <div class="metric-big" style="color:#38bdf8;">1 : ${Number(plr.ratio).toFixed(2)}</div>
@@ -1496,7 +2137,14 @@
             </div>
           </div>
         </div>
+
+        <!-- 中下部：复刻欧易“每日盈亏”可选日历与柱状图 -->
+        ${renderOkxDailyPnlSection(stats)}
+
+        <!-- 最底部：盈利排名 10 与 亏损排名 10 -->
+        ${renderTop10RankingsSection(stats)}
       </div>
+      ${renderYmPickerModal()}
     `;
   }
 
@@ -1513,6 +2161,12 @@
 
   function switchAccKline(period) {
     accKlinePeriod = period;
+    accChartHoverText = '';
+    renderWorkspace();
+  }
+
+  function switchAccChartMetric(metric) {
+    accChartMetric = metric;
     accChartHoverText = '';
     renderWorkspace();
   }
@@ -1534,9 +2188,50 @@
     const item = series.points && series.points[idx];
     if (!item) return;
     const cfText = Number(item.cf || 0) !== 0 ? ` · 出入金 ${formatSignedU(item.cf)}` : '';
-    accChartHoverText = `${item.label}｜净值 ${Number(item.nv).toFixed(3)}｜收益率（含出入金修正） ${item.roi >= 0 ? '+' : ''}${Number(item.roi).toFixed(1)}%${cfText}`;
+    accChartHoverText = `${item.label}｜净值 ${Number(item.nv).toFixed(3)}｜收益率 ${item.roi >= 0 ? '+' : ''}${Number(item.roi).toFixed(1)}%｜收益额 ${formatSignedU(item.pnl || 0)}${cfText}`;
     const el = document.getElementById('accChartHoverText');
     if (el) el.textContent = accChartHoverText;
+  }
+
+  function switchCalViewMode(mode) {
+    calViewMode = mode;
+    renderWorkspace();
+  }
+
+  function selectCalDay(day) {
+    calSelectedDay = day;
+    renderWorkspace();
+  }
+
+  function openYmPicker() {
+    const [y, m] = calSelectedYm.split('-');
+    ymPickerYear = Number(y) || 2026;
+    ymPickerMonth = Number(m) || 12;
+    ymPickerOpen = true;
+    renderWorkspace();
+  }
+
+  function closeYmPicker(event) {
+    if (event) event.stopPropagation();
+    ymPickerOpen = false;
+    renderWorkspace();
+  }
+
+  function selectPickerYear(y) {
+    ymPickerYear = y;
+    renderWorkspace();
+  }
+
+  function selectPickerMonth(m) {
+    ymPickerMonth = m;
+    renderWorkspace();
+  }
+
+  function confirmYmPicker() {
+    calSelectedYm = `${ymPickerYear}-${String(ymPickerMonth).padStart(2, '0')}`;
+    calSelectedDay = 1;
+    ymPickerOpen = false;
+    renderWorkspace();
   }
 
   async function manualRefreshAccountStats() {
@@ -1958,7 +2653,7 @@
       { name: '模式选择', icon: '🎛️', children: modeNames },
       { name: '模式回测', icon: '⏪', children: ['历史回测', '参数对比', '回测报告'] },
       { name: '模式生成', icon: '✨', children: ['创建新模式'] },
-      { name: '账户状态', icon: '👤', children: ['总览状态', '持仓明细', '保证金风控'] },
+      { name: '账户状态', icon: '👤', children: ['总览状态'] },
       { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
       { name: '系统配置', icon: '⚙️', children: ['API密钥', '模型接入', '通知设置'] }
     ];
@@ -2049,8 +2744,8 @@
         key,
         category,
         subItem,
-        label: `${category} · ${subItem}`,
-        pinned: false
+        label: category === '账户状态' ? '账户状态' : `${category} · ${subItem}`,
+        pinned: category === '账户状态'
       });
     }
     activeTabKey = key;
