@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>多Agent实时交易监控系统</title>
+<title>智能实时交易系统</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
@@ -18,7 +18,7 @@
     display: flex;
   }
 
-  /* 左侧控制面板：电脑/手机自适应 + 顺滑滚动 */
+  /* 侧边栏自适应与顺滑滚动 */
   .sidebar {
     width: 196px;
     background-color: #0f1926;
@@ -213,7 +213,6 @@
     background-color: #10b981;
   }
 
-  /* 顶部导航栏：仅显示细分项名称 */
   .tab-bar {
     height: 40px;
     background-color: #0d1724;
@@ -284,7 +283,7 @@
     -webkit-overflow-scrolling: touch;
   }
 
-  /* 账户状态控制面板样式 */
+  /* 账户状态面板样式 */
   .acc-panel {
     display: flex;
     flex-direction: column;
@@ -466,7 +465,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* OKX 风格可拖动/可缩放/点按查详情的蜡烛图容器 */
+  /* 手势滑动与双指缩放的 K 线容器（无额外按钮） */
   .okx-kline-wrap {
     position: relative;
     background-color: #0b131e;
@@ -494,28 +493,14 @@
     font-variant-numeric: tabular-nums;
     color: #cbd5e1;
   }
-  .okx-zoom-btns {
-    display: inline-flex;
-    gap: 4px;
-    align-items: center;
-  }
-  .okx-zoom-btn {
-    padding: 1px 7px;
-    border-radius: 4px;
-    border: 1px solid #263b54;
-    background-color: #132236;
-    color: #e2e8f0;
-    font-size: 11px;
-    cursor: pointer;
-  }
-  .okx-zoom-btn:hover {
-    border-color: #38bdf8;
-  }
   .fund-chart-svg {
     width: 100%;
     height: 230px;
     display: block;
-    cursor: crosshair;
+    cursor: grab;
+  }
+  .fund-chart-svg:active {
+    cursor: grabbing;
   }
 
   .fund-bottom-grid {
@@ -534,7 +519,7 @@
     color: #94a3b8;
   }
 
-  /* 欧易同款每日盈亏日历/柱状图模块 */
+  /* 每日盈亏日历/柱状图 */
   .okx-pnl-card {
     background-color: #0f1a29;
     border: 1px solid #1d2e42;
@@ -624,7 +609,6 @@
   .okx-day-val { font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .okx-today-underline { width: 16px; height: 2px; border-radius: 2px; background-color: #38bdf8; margin-top: 2px; }
 
-  /* 年月滚轮选择弹窗 */
   .ym-modal-mask {
     position: fixed;
     inset: 0;
@@ -662,7 +646,6 @@
   .ym-option.active { background-color: #16263a; color: #f8fafc; font-weight: bold; border: 1px solid #2b4563; }
   .ym-confirm-btn { width: 100%; padding: 11px; border-radius: 999px; border: none; background-color: #10b981; color: #041f17; font-size: 14px; font-weight: bold; cursor: pointer; }
 
-  /* 底部盈利排名10 与 亏损排名10 */
   .rank-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .rank-list { display: flex; flex-direction: column; gap: 6px; }
   .rank-item {
@@ -684,7 +667,6 @@
   .rank-no.top3-win { background-color: rgba(16, 185, 129, 0.22); color: #34d399; }
   .rank-no.top3-loss { background-color: rgba(239, 68, 68, 0.22); color: #f87171; }
 
-  /* 交易所 API 密钥配置面板 */
   .ex-api-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -838,7 +820,6 @@
   .center-toast-line { margin-top: 4px; color: #e2e8f0; }
   .center-toast-label { color: #93c5fd; font-weight: bold; }
 
-  /* 移动端自适应优化 */
   @media (max-width: 960px) {
     .acc-grid-main, .fund-bottom-grid, .rank-grid-2, .ex-api-grid { grid-template-columns: 1fr; }
     .fund-summary-bar { grid-template-columns: repeat(2, 1fr); }
@@ -880,7 +861,7 @@
       </div>
 
       <div class="status-group">
-        <div class="status-badge" id="backendBadge" title="点击配置后端地址/口令" style="cursor:pointer;" onclick="openBackendConfigPrompt()">
+        <div class="status-badge" id="backendBadge" style="cursor:pointer;" onclick="openBackendConfigPrompt()">
           <span class="dot"></span><span id="backendBadgeText">已连接</span>
         </div>
         <div class="status-badge" id="modeBadge"><span class="dot"></span>集团聊天</div>
@@ -909,28 +890,24 @@
 
   const PROVIDER_PRESETS = {
     openai_compat: {
-      label: 'OpenAI 兼容接口（通用/中转/DeepSeek等）',
+      label: 'OpenAI 兼容接口',
       defaultBaseUrl: 'https://api.openai.com/v1',
-      defaultModelId: 'gpt-4o-mini',
-      baseUrlHint: '填接口根地址，如 https://api.openai.com/v1'
+      defaultModelId: 'gpt-4o-mini'
     },
     openrouter: {
-      label: 'OpenRouter 统一网关',
+      label: 'OpenRouter 网关',
       defaultBaseUrl: 'https://openrouter.ai/api/v1',
-      defaultModelId: 'openai/gpt-4o-mini',
-      baseUrlHint: '默认 https://openrouter.ai/api/v1'
+      defaultModelId: 'openai/gpt-4o-mini'
     },
     anthropic: {
-      label: 'Anthropic Claude 接口',
+      label: 'Anthropic Claude',
       defaultBaseUrl: 'https://api.anthropic.com/v1/messages',
-      defaultModelId: 'claude-3-7-sonnet-20250219',
-      baseUrlHint: '默认 https://api.anthropic.com/v1/messages'
+      defaultModelId: 'claude-3-7-sonnet-20250219'
     },
     gemini: {
-      label: 'Google Gemini 接口',
+      label: 'Google Gemini',
       defaultBaseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-      defaultModelId: 'gemini-3.8-flash',
-      baseUrlHint: '默认 https://generativelanguage.googleapis.com/v1beta'
+      defaultModelId: 'gemini-3.8-flash'
     }
   };
 
@@ -962,11 +939,11 @@
   }
 
   const DEFAULT_AGENTS = [
-    makeAgent('savior', '救世主', '管理者（Director）', 'openai_compat', 'gpt-4o-mini', '统筹多Agent协作，审批交易指令并控制整体风险。', '你是多Agent交易系统的总指挥（救世主），综合机会与风险评估做最终决策。', ['全局风控规则', '仓位分配器']),
-    makeAgent('mengdao', '梦道', '交易员（Executor）', 'openrouter', 'anthropic/claude-3.7-sonnet', '负责订单执行、滑点控制与止盈止损管理。', '你是执行交易员（梦道），按获批指令精准执行下单与风控单。', ['OKX下单执行', '止盈止损管理']),
-    makeAgent('jijing', '极境', '机会分析师（Bull）', 'openai_compat', 'deepseek-chat', '捕捉高赔率突破、资金异动与潜在多空机会。', '你是机会分析师（极境），发掘高盈亏比结构与资金信号。', ['K线与量价突破', '资金费率监控']),
-    makeAgent('fengbaozhiyan', '风暴之眼', '风险分析师（Bear）', 'anthropic', 'claude-3-7-sonnet-20250219', '排查流动性猎杀、假突破与突发风险。', '你是风险分析师（风暴之眼），重点识别潜在陷阱与风险敞口。', ['清算热力图分析', '波动率预警']),
-    makeAgent('zhongjishanguang', '终极闪光', '复盘更新员（Updater）', 'gemini', 'gemini-3.8-flash', '复盘交易结果并优化提示词与策略参数。', '你是复盘更新员（终极闪光），总结盈亏归因并提出参数优化。', ['交易盈亏归因', 'Prompt迭代建议'])
+    makeAgent('savior', '救世主', '管理者', 'openai_compat', 'gpt-4o-mini', '统筹多 Agent 协作，审批交易指令并控制整体风险。', '你是多 Agent 交易系统的总指挥（救世主），综合机会与风险评估做最终决策。', ['全局风控规则', '仓位分配器']),
+    makeAgent('mengdao', '梦道', '交易员', 'openrouter', 'anthropic/claude-3.7-sonnet', '负责订单执行、滑点控制与止盈止损管理。', '你是执行交易员（梦道），按获批指令精准执行下单与风控单。', ['OKX下单执行', '止盈止损管理']),
+    makeAgent('jijing', '极境', '机会分析师', 'openai_compat', 'deepseek-chat', '捕捉高赔率突破、资金异动与潜在多空机会。', '你是机会分析师（极境），发掘高盈亏比结构与资金信号。', ['K线与量价突破', '资金费率监控']),
+    makeAgent('fengbaozhiyan', '风暴之眼', '风险分析师', 'anthropic', 'claude-3-7-sonnet-20250219', '排查流动性猎杀、假突破与突发风险。', '你是风险分析师（风暴之眼），重点识别潜在陷阱与风险敞口。', ['清算热力图分析', '波动率预警']),
+    makeAgent('zhongjishanguang', '终极闪光', '复盘更新员', 'gemini', 'gemini-3.8-flash', '复盘交易结果并优化提示词与策略参数。', '你是复盘更新员（终极闪光），总结盈亏归因并提出参数优化。', ['交易盈亏归因', 'Prompt迭代建议'])
   ];
 
   const ALL_DEFAULT_IDS = DEFAULT_AGENTS.map(a => a.id);
@@ -984,7 +961,8 @@
     EXCHANGE_KEYS: 'MULTI_AGENT_V8_EXCHANGE_KEYS'
   };
 
-  const ACCOUNT_USE_MOCK = true;
+  /* 接入真实交易所持仓与资金查询时保持为 false，避免无持仓时出现预设仓位 */
+  const ACCOUNT_USE_MOCK = false;
   const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
   function loadExchangeKeys() {
@@ -1019,6 +997,9 @@
     exApiEditing[ex] = false;
     saveExchangeKeysLocal();
     renderWorkspace();
+    if (ex === 'okx') {
+      await fetchRealOkxOverview();
+    }
     if (!backendCfg.baseUrl) return;
     try {
       await fetch(`${backendCfg.baseUrl}/api/exchange/config`, {
@@ -1033,7 +1014,7 @@
     if (exApiTesting[ex]) return;
     const cfg = exchangeKeys[ex];
     if (!cfg.apiKey || !cfg.apiSecret || (ex === 'okx' && !cfg.passphrase)) {
-      alert(`请先点“编辑”填写完整的 ${ex === 'binance' ? '币安' : '欧易'} API 凭证并保存`);
+      alert(`请先填写完整的 ${ex === 'binance' ? '币安' : '欧易'} API 凭证`);
       return;
     }
     exApiTesting[ex] = true;
@@ -1049,35 +1030,34 @@
       if (!res.ok || data.ok === false) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
       exchangeKeys[ex].status = 'green';
       saveExchangeKeysLocal();
-      alert(`${ex === 'binance' ? '币安' : '欧易'} API 连接成功！`);
+      if (ex === 'okx') await fetchRealOkxOverview();
+      alert(`${ex === 'binance' ? '币安' : '欧易'} 连接成功`);
     } catch (err) {
       exchangeKeys[ex].status = 'yellow';
       saveExchangeKeysLocal();
-      alert(`${ex === 'binance' ? '币安' : '欧易'} 测试连接未通过：${err.message}`);
+      alert(`${ex === 'binance' ? '币安' : '欧易'} 连接失败：${err.message}`);
     } finally {
       exApiTesting[ex] = false;
       renderWorkspace();
     }
   }
 
-  // 扩展多根蜡烛数据，支持 OKX 风格左右拖动与缩放
+  /* 净值/收益率/收益额 K 线样本（包含较多根蜡烛以便双指/滚轮缩放时展现更多区间） */
   const MOCK_ACCOUNT_TEMPLATES = {
     binance: {
       name: '币安',
-      positions: {
-        equity: 12680.40,
-        availMargin: 6420.00,
-        upnl: 865.20,
-        items: [
-          { symbol: 'BTCUSDT', side: 'long', lev: 20, qty: 0.45, size: '0.45 BTC', entry: 96420, mark: 97880, upnl: 657.00, roi: 30.2, liqDist: '6.9%' },
-          { symbol: 'SOLUSDT', side: 'short', lev: 15, qty: 95, size: '95 SOL', entry: 218.4, mark: 216.2, upnl: 208.20, roi: 15.1, liqDist: '8.4%' }
-        ]
-      },
+      positions: { equity: 0, availMargin: 0, upnl: 0, items: [] },
       stats: {
         kline: {
           day: {
             latestNv: 1.384, totalRoi: 38.4, pnlAmount: 3420.50, netCashflow: 2000,
             candles: [
+              { label: '11-16', nv: { o: 0.91, h: 0.95, l: 0.89, c: 0.93 }, roi: { o: -9.0, h: -5.0, l: -11.0, c: -7.0 }, pnl: { o: -720, h: -400, l: -880, c: -560 }, cf: 0 },
+              { label: '11-17', nv: { o: 0.93, h: 0.97, l: 0.91, c: 0.95 }, roi: { o: -7.0, h: -3.0, l: -9.0, c: -5.0 }, pnl: { o: -560, h: -240, l: -720, c: -400 }, cf: 0 },
+              { label: '11-18', nv: { o: 0.95, h: 0.99, l: 0.92, c: 0.94 }, roi: { o: -5.0, h: -1.0, l: -8.0, c: -6.0 }, pnl: { o: -400, h: -80, l: -640, c: -480 }, cf: 0 },
+              { label: '11-19', nv: { o: 0.94, h: 1.01, l: 0.93, c: 0.98 }, roi: { o: -6.0, h: 1.0, l: -7.0, c: -2.0 }, pnl: { o: -480, h: 80, l: -560, c: -160 }, cf: 0 },
+              { label: '11-20', nv: { o: 0.98, h: 1.03, l: 0.96, c: 1.00 }, roi: { o: -2.0, h: 3.0, l: -4.0, c: 0.0 }, pnl: { o: -160, h: 240, l: -320, c: 0 }, cf: 0 },
+              { label: '11-21', nv: { o: 1.00, h: 1.05, l: 0.97, c: 0.98 }, roi: { o: 0.0, h: 5.0, l: -3.0, c: -2.0 }, pnl: { o: 0, h: 400, l: -240, c: -160 }, cf: 0 },
               { label: '11-22', nv: { o: 0.94, h: 0.99, l: 0.91, c: 0.97 }, roi: { o: -6.0, h: -1.0, l: -9.0, c: -3.0 }, pnl: { o: -480, h: -80, l: -720, c: -240 }, cf: 0 },
               { label: '11-23', nv: { o: 0.97, h: 1.02, l: 0.95, c: 1.00 }, roi: { o: -3.0, h: 2.0, l: -5.0, c: 0.0 }, pnl: { o: -240, h: 160, l: -400, c: 0 }, cf: 0 },
               { label: '11-24', nv: { o: 1.00, h: 1.06, l: 0.98, c: 1.04 }, roi: { o: 0.0, h: 6.0, l: -2.0, c: 4.0 }, pnl: { o: 0, h: 480, l: -160, c: 320 }, cf: 0 },
@@ -1096,6 +1076,8 @@
           week: {
             latestNv: 1.384, totalRoi: 38.4, pnlAmount: 3420.50, netCashflow: 2000,
             candles: [
+              { label: '第41周', nv: { o: 0.89, h: 0.94, l: 0.87, c: 0.92 }, roi: { o: -11.0, h: -6.0, l: -13.0, c: -8.0 }, pnl: { o: -880, h: -480, l: -1040, c: -640 }, cf: 0 },
+              { label: '第42周', nv: { o: 0.92, h: 0.96, l: 0.89, c: 0.94 }, roi: { o: -8.0, h: -4.0, l: -11.0, c: -6.0 }, pnl: { o: -640, h: -320, l: -880, c: -480 }, cf: 0 },
               { label: '第43周', nv: { o: 0.92, h: 0.98, l: 0.90, c: 0.96 }, roi: { o: -8.0, h: -2.0, l: -10.0, c: -4.0 }, pnl: { o: -640, h: -160, l: -800, c: -320 }, cf: 0 },
               { label: '第44周', nv: { o: 0.96, h: 1.02, l: 0.94, c: 0.99 }, roi: { o: -4.0, h: 2.0, l: -6.0, c: -1.0 }, pnl: { o: -320, h: 160, l: -480, c: -80 }, cf: 0 },
               { label: '第45周', nv: { o: 0.99, h: 1.04, l: 0.97, c: 1.02 }, roi: { o: -1.0, h: 4.0, l: -3.0, c: 2.0 }, pnl: { o: -80, h: 320, l: -240, c: 160 }, cf: 3000 },
@@ -1108,6 +1090,8 @@
           month: {
             latestNv: 1.384, totalRoi: 38.4, pnlAmount: 3420.50, netCashflow: 5000,
             candles: [
+              { label: '2026-05', nv: { o: 0.88, h: 0.94, l: 0.85, c: 0.91 }, roi: { o: -12.0, h: -6.0, l: -15.0, c: -9.0 }, pnl: { o: -960, h: -480, l: -1200, c: -720 }, cf: 0 },
+              { label: '2026-06', nv: { o: 0.91, h: 0.97, l: 0.89, c: 0.93 }, roi: { o: -9.0, h: -3.0, l: -11.0, c: -7.0 }, pnl: { o: -720, h: -240, l: -880, c: -560 }, cf: 0 },
               { label: '2026-07', nv: { o: 0.90, h: 0.96, l: 0.88, c: 0.95 }, roi: { o: -10.0, h: -4.0, l: -12.0, c: -5.0 }, pnl: { o: -800, h: -320, l: -960, c: -400 }, cf: 0 },
               { label: '2026-08', nv: { o: 0.95, h: 1.04, l: 0.92, c: 1.00 }, roi: { o: -5.0, h: 4.0, l: -8.0, c: 0.0 }, pnl: { o: -400, h: 320, l: -640, c: 0 }, cf: 3000 },
               { label: '2026-09', nv: { o: 1.00, h: 1.175, l: 0.98, c: 1.14 }, roi: { o: 0.0, h: 17.5, l: -2.0, c: 14.0 }, pnl: { o: 0, h: 1400, l: -160, c: 1120 }, cf: 0 },
@@ -1171,19 +1155,19 @@
     },
     okx: {
       name: '欧易',
-      positions: {
-        equity: 6840.00,
-        availMargin: 3925.00,
-        upnl: -112.50,
-        items: [
-          { symbol: 'ETH-USDT-SWAP', side: 'long', lev: 25, qty: 3.2, size: '3.2 ETH', entry: 3685, mark: 3649.8, upnl: -112.50, roi: -23.8, liqDist: '4.7%' }
-        ]
-      },
+      positions: { equity: 0, availMargin: 0, upnl: 0, items: [] },
       stats: {
         kline: {
           day: {
             latestNv: 1.162, totalRoi: 16.2, pnlAmount: -3116.89, netCashflow: -500,
             candles: [
+              { label: '11-17', nv: { o: 0.90, h: 0.94, l: 0.88, c: 0.92 }, roi: { o: -10.0, h: -6.0, l: -12.0, c: -8.0 }, pnl: { o: -700, h: -420, l: -840, c: -560 }, cf: 0 },
+              { label: '11-18', nv: { o: 0.92, h: 0.95, l: 0.89, c: 0.91 }, roi: { o: -8.0, h: -5.0, l: -11.0, c: -9.0 }, pnl: { o: -560, h: -350, l: -770, c: -630 }, cf: 0 },
+              { label: '11-19', nv: { o: 0.91, h: 0.96, l: 0.90, c: 0.94 }, roi: { o: -9.0, h: -4.0, l: -10.0, c: -6.0 }, pnl: { o: -630, h: -280, l: -700, c: -420 }, cf: 0 },
+              { label: '11-20', nv: { o: 0.94, h: 0.98, l: 0.92, c: 0.96 }, roi: { o: -6.0, h: -2.0, l: -8.0, c: -4.0 }, pnl: { o: -420, h: -140, l: -560, c: -280 }, cf: 0 },
+              { label: '11-21', nv: { o: 0.96, h: 0.99, l: 0.93, c: 0.95 }, roi: { o: -4.0, h: -1.0, l: -7.0, c: -5.0 }, pnl: { o: -280, h: -70, l: -490, c: -350 }, cf: 0 },
+              { label: '11-22', nv: { o: 0.95, h: 0.98, l: 0.92, c: 0.94 }, roi: { o: -5.0, h: -2.0, l: -8.0, c: -6.0 }, pnl: { o: -350, h: -140, l: -560, c: -420 }, cf: 0 },
+              { label: '11-23', nv: { o: 0.94, h: 0.97, l: 0.91, c: 0.95 }, roi: { o: -6.0, h: -3.0, l: -9.0, c: -5.0 }, pnl: { o: -420, h: -210, l: -630, c: -350 }, cf: 0 },
               { label: '11-24', nv: { o: 0.95, h: 0.99, l: 0.93, c: 0.97 }, roi: { o: -5.0, h: -1.0, l: -7.0, c: -3.0 }, pnl: { o: -350, h: -70, l: -490, c: -210 }, cf: 0 },
               { label: '11-25', nv: { o: 0.97, h: 1.01, l: 0.96, c: 0.99 }, roi: { o: -3.0, h: 1.0, l: -4.0, c: -1.0 }, pnl: { o: -210, h: 70, l: -280, c: -70 }, cf: 0 },
               { label: '11-26', nv: { o: 0.99, h: 1.03, l: 0.98, c: 1.01 }, roi: { o: -1.0, h: 3.0, l: -2.0, c: 1.0 }, pnl: { o: -70, h: 210, l: -140, c: 70 }, cf: 0 },
@@ -1200,6 +1184,8 @@
           week: {
             latestNv: 1.162, totalRoi: 16.2, pnlAmount: 1120.40, netCashflow: 1500,
             candles: [
+              { label: '第42周', nv: { o: 0.90, h: 0.95, l: 0.88, c: 0.93 }, roi: { o: -10.0, h: -5.0, l: -12.0, c: -7.0 }, pnl: { o: -700, h: -350, l: -840, c: -490 }, cf: 0 },
+              { label: '第43周', nv: { o: 0.93, h: 0.97, l: 0.90, c: 0.95 }, roi: { o: -7.0, h: -3.0, l: -10.0, c: -5.0 }, pnl: { o: -490, h: -210, l: -700, c: -350 }, cf: 0 },
               { label: '第44周', nv: { o: 0.95, h: 1.00, l: 0.93, c: 0.98 }, roi: { o: -5.0, h: 0.0, l: -7.0, c: -2.0 }, pnl: { o: -350, h: 0, l: -490, c: -140 }, cf: 0 },
               { label: '第45周', nv: { o: 0.98, h: 1.02, l: 0.965, c: 1.00 }, roi: { o: -2.0, h: 2.0, l: -3.5, c: 0.0 }, pnl: { o: -140, h: 140, l: -245, c: 0 }, cf: 2000 },
               { label: '第46周', nv: { o: 1.00, h: 1.068, l: 0.99, c: 1.05 }, roi: { o: 0.0, h: 6.8, l: -1.0, c: 5.0 }, pnl: { o: 0, h: 460, l: -70, c: 340 }, cf: 0 },
@@ -1211,6 +1197,8 @@
           month: {
             latestNv: 1.162, totalRoi: 16.2, pnlAmount: 1120.40, netCashflow: 1500,
             candles: [
+              { label: '2026-06', nv: { o: 0.89, h: 0.94, l: 0.87, c: 0.91 }, roi: { o: -11.0, h: -6.0, l: -13.0, c: -9.0 }, pnl: { o: -770, h: -420, l: -910, c: -630 }, cf: 0 },
+              { label: '2026-07', nv: { o: 0.91, h: 0.96, l: 0.89, c: 0.93 }, roi: { o: -9.0, h: -4.0, l: -11.0, c: -7.0 }, pnl: { o: -630, h: -280, l: -770, c: -490 }, cf: 0 },
               { label: '2026-08', nv: { o: 0.93, h: 0.99, l: 0.91, c: 0.97 }, roi: { o: -7.0, h: -1.0, l: -9.0, c: -3.0 }, pnl: { o: -490, h: -70, l: -630, c: -210 }, cf: 0 },
               { label: '2026-09', nv: { o: 0.97, h: 1.03, l: 0.96, c: 1.00 }, roi: { o: -3.0, h: 3.0, l: -4.0, c: 0.0 }, pnl: { o: -210, h: 210, l: -280, c: 0 }, cf: 2000 },
               { label: '2026-10', nv: { o: 1.00, h: 1.115, l: 0.985, c: 1.09 }, roi: { o: 0.0, h: 11.5, l: -1.5, c: 9.0 }, pnl: { o: 0, h: 790, l: -105, c: 620 }, cf: 0 },
@@ -1221,6 +1209,7 @@
           quarter: {
             latestNv: 1.162, totalRoi: 16.2, pnlAmount: 1120.40, netCashflow: 2000,
             candles: [
+              { label: '2025 Q4', nv: { o: 0.91, h: 0.97, l: 0.89, c: 0.94 }, roi: { o: -9.0, h: -3.0, l: -11.0, c: -6.0 }, pnl: { o: -630, h: -210, l: -770, c: -420 }, cf: 0 },
               { label: '2026 Q1', nv: { o: 0.94, h: 0.98, l: 0.91, c: 0.96 }, roi: { o: -6.0, h: -2.0, l: -9.0, c: -4.0 }, pnl: { o: -420, h: -140, l: -630, c: -280 }, cf: 0 },
               { label: '2026 Q2', nv: { o: 0.96, h: 1.035, l: 0.95, c: 1.00 }, roi: { o: -4.0, h: 3.5, l: -5.0, c: 0.0 }, pnl: { o: -280, h: 245, l: -350, c: 0 }, cf: 2000 },
               { label: '2026 Q3', nv: { o: 1.00, h: 1.12, l: 0.985, c: 1.09 }, roi: { o: 0.0, h: 12.0, l: -1.5, c: 9.0 }, pnl: { o: 0, h: 830, l: -105, c: 620 }, cf: 0 },
@@ -1310,28 +1299,64 @@
   let accPlrScope = 'day';
   let syncingAccountStats = false;
 
-  // OKX 风格蜡烛图交互状态：可见数量（缩放）与窗口起点偏移（左右拖动）与选中蜡烛索引
+  /* 蜡烛图滑动与缩放状态：可见根数范围 4 ~ 全部根数 */
   let klineVisibleCount = 7;
-  let klineStartOffset = null; // null 表示默认对齐最新一根蜡烛
+  let klineStartOffset = null;
   let klineSelectedIdx = null;
-  let klineDragState = { active: false, startX: 0, startOffset: 0, moved: false, pinchDist: 0 };
-
-  // WebSocket 同步实时行情状态
-  let liveSocket = null;
-  let liveStreamConnected = false;
-  let liveStreamReconnectTimer = null;
-  let livePositionsState = {
-    binance: JSON.parse(JSON.stringify(MOCK_ACCOUNT_TEMPLATES.binance.positions)),
-    okx: JSON.parse(JSON.stringify(MOCK_ACCOUNT_TEMPLATES.okx.positions))
+  let klineDragState = {
+    active: false,
+    startX: 0,
+    startOffset: 0,
+    pinchStartDist: 0,
+    pinchStartVis: 7
   };
 
-  // 每日盈亏日历状态
+  let realPositionsState = {
+    binance: { equity: 0, availMargin: 0, upnl: 0, items: [], syncedAt: '' },
+    okx: { equity: 0, availMargin: 0, upnl: 0, items: [], syncedAt: '' }
+  };
+
   let calSelectedYm = '2026-12';
   let calViewMode = 'calendar';
   let calSelectedDay = 4;
   let ymPickerOpen = false;
   let ymPickerYear = 2026;
   let ymPickerMonth = 12;
+
+  async function fetchRealOkxOverview() {
+    const cfg = exchangeKeys.okx || {};
+    if (!cfg.apiKey || !cfg.apiSecret || !cfg.passphrase) {
+      realPositionsState.okx = { equity: 0, availMargin: 0, upnl: 0, items: [], syncedAt: '' };
+      renderPositionsDom();
+      return;
+    }
+    if (!backendCfg.baseUrl) return;
+    try {
+      const res = await fetch(`${backendCfg.baseUrl}/api/exchange/okx/overview`, {
+        method: 'POST',
+        headers: buildBackendHeaders(true),
+        body: JSON.stringify({
+          exchange: 'okx',
+          config: {
+            apiKey: cfg.apiKey.trim(),
+            apiSecret: cfg.apiSecret.trim(),
+            passphrase: cfg.passphrase.trim()
+          }
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data && data.ok && data.positions) {
+        realPositionsState.okx = {
+          equity: Number(data.positions.equity ?? 0),
+          availMargin: Number(data.positions.availMargin ?? 0),
+          upnl: Number(data.positions.upnl ?? 0),
+          items: Array.isArray(data.positions.items) ? data.positions.items : [],
+          syncedAt: getNowTime()
+        };
+        renderPositionsDom();
+      }
+    } catch (e) {}
+  }
 
   function getCurrentCandles() {
     const exMeta = MOCK_ACCOUNT_TEMPLATES[selectedExchange] || MOCK_ACCOUNT_TEMPLATES.binance;
@@ -1345,23 +1370,20 @@
     if (!total) return { slice: [], start: 0, end: 0 };
     const vis = Math.min(Math.max(klineVisibleCount, 4), total);
     const maxStart = Math.max(total - vis, 0);
-    let start = klineStartOffset === null ? maxStart : Math.min(Math.max(klineStartOffset, 0), maxStart);
+    const start = klineStartOffset === null ? maxStart : Math.min(Math.max(klineStartOffset, 0), maxStart);
     const end = Math.min(start + vis, total);
     return { slice: allCandles.slice(start, end), start, end };
   }
 
-  function stepKlineZoom(delta) {
+  function setKlineVisibleCount(nextVis) {
     const total = getCurrentCandles().length || 7;
-    klineVisibleCount = Math.min(Math.max(klineVisibleCount + delta, 4), Math.max(total, 4));
-    rerenderKlineChartOnly();
-  }
-
-  function shiftKlinePan(deltaIdx) {
-    const total = getCurrentCandles().length || 7;
-    const vis = Math.min(Math.max(klineVisibleCount, 4), total);
-    const maxStart = Math.max(total - vis, 0);
-    const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
-    klineStartOffset = Math.min(Math.max(curStart + deltaIdx, 0), maxStart);
+    const clamped = Math.min(Math.max(Math.round(nextVis), 4), Math.max(total, 4));
+    if (clamped === klineVisibleCount) return;
+    klineVisibleCount = clamped;
+    const maxStart = Math.max(total - klineVisibleCount, 0);
+    if (klineStartOffset !== null) {
+      klineStartOffset = Math.min(Math.max(klineStartOffset, 0), maxStart);
+    }
     rerenderKlineChartOnly();
   }
 
@@ -1396,7 +1418,7 @@
   }
 
   function renderCandlestickSvgHtml(slice, startOffset, activeGlobalIdx, metric) {
-    const w = 640, h = 230, padL = 38, padR = 16, padT = 18, padB = 26;
+    const w = 640, h = 230, padL = 38, padR = 14, padT = 16, padB = 24;
     if (!slice || !slice.length) {
       return `<svg id="okxCandleSvg" class="fund-chart-svg" viewBox="0 0 ${w} ${h}"></svg>`;
     }
@@ -1432,11 +1454,12 @@
     }).join('');
 
     const stepX = plotW / ohlcList.length;
-    const candleW = Math.min(Math.max(stepX * 0.52, 8), 28);
+    const candleW = Math.min(Math.max(stepX * 0.54, 4), 28);
+    const showEveryLabel = ohlcList.length > 14 ? Math.ceil(ohlcList.length / 8) : 1;
     let crosshairSvg = '';
 
-    const candlesSvg = ohlcList.map(item => {
-      const cx = padL + stepX * (item.globalIdx - startOffset + 0.5);
+    const candlesSvg = ohlcList.map((item, idx) => {
+      const cx = padL + stepX * (idx + 0.5);
       const isUp = item.c >= item.o;
       const color = isUp ? '#10b981' : '#ef4444';
       const yHigh = toY(item.h);
@@ -1455,16 +1478,21 @@
       }
 
       const cfMarker = item.cf !== 0
-        ? `<circle cx="${cx.toFixed(1)}" cy="${(padT - 8).toFixed(1)}" r="3.5" fill="#f59e0b"></circle>`
+        ? `<circle cx="${cx.toFixed(1)}" cy="${(padT - 7).toFixed(1)}" r="3.2" fill="#f59e0b"></circle>`
+        : '';
+
+      const shouldShowLabel = (idx % showEveryLabel === 0) || (idx === ohlcList.length - 1) || (item.globalIdx === activeGlobalIdx);
+      const labelText = shouldShowLabel
+        ? `<text x="${cx.toFixed(1)}" y="${(h - 7).toFixed(1)}" fill="${item.globalIdx === activeGlobalIdx ? '#e2e8f0' : '#64748b'}" font-size="9" font-weight="${item.globalIdx === activeGlobalIdx ? 'bold' : 'normal'}" text-anchor="middle">${escapeHtml(item.label)}</text>`
         : '';
 
       return `
         <g onclick="selectKlineCandle(${item.globalIdx})">
           <rect x="${(cx - stepX / 2).toFixed(1)}" y="${padT}" width="${stepX.toFixed(1)}" height="${plotH}" fill="transparent"></rect>
-          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.6"></line>
-          <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1.5"></rect>
+          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.5"></line>
+          <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1.2"></rect>
           ${cfMarker}
-          <text x="${cx.toFixed(1)}" y="${(h - 8).toFixed(1)}" fill="${item.globalIdx === activeGlobalIdx ? '#e2e8f0' : '#64748b'}" font-size="9.5" font-weight="${item.globalIdx === activeGlobalIdx ? 'bold' : 'normal'}" text-anchor="middle">${escapeHtml(item.label)}</text>
+          ${labelText}
         </g>
       `;
     }).join('');
@@ -1478,62 +1506,95 @@
     `;
   }
 
+  /* 绑定单指左右滑动平移、双指捏合缩放、鼠标拖动与滚轮缩放 */
   function bindKlineGestures() {
     const box = document.getElementById('okxKlineBox');
     if (!box) return;
 
     box.addEventListener('wheel', (e) => {
       e.preventDefault();
-      stepKlineZoom(e.deltaY > 0 ? 2 : -2);
+      const total = getCurrentCandles().length || 7;
+      const step = Math.max(2, Math.round(total * 0.18));
+      setKlineVisibleCount(klineVisibleCount + (e.deltaY > 0 ? step : -step));
     }, { passive: false });
 
     box.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('.okx-zoom-btn')) return;
+      if (e.pointerType === 'touch') return;
       const total = getCurrentCandles().length || 7;
       const vis = Math.min(Math.max(klineVisibleCount, 4), total);
       const maxStart = Math.max(total - vis, 0);
       const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
-      klineDragState = { active: true, startX: e.clientX, startOffset: curStart, moved: false, pinchDist: 0 };
+      klineDragState.active = true;
+      klineDragState.startX = e.clientX;
+      klineDragState.startOffset = curStart;
       box.setPointerCapture(e.pointerId);
     });
 
     box.addEventListener('pointermove', (e) => {
-      if (!klineDragState.active) return;
+      if (!klineDragState.active || e.pointerType === 'touch') return;
       const dx = e.clientX - klineDragState.startX;
-      if (Math.abs(dx) > 4) klineDragState.moved = true;
       const total = getCurrentCandles().length || 7;
       const vis = Math.min(Math.max(klineVisibleCount, 4), total);
       const maxStart = Math.max(total - vis, 0);
-      const pxPerCandle = Math.max((box.clientWidth || 320) / vis, 16);
+      const pxPerCandle = Math.max((box.clientWidth || 320) / vis, 12);
       const shift = -Math.round(dx / pxPerCandle);
       klineStartOffset = Math.min(Math.max(klineDragState.startOffset + shift, 0), maxStart);
       rerenderKlineChartOnly();
     });
 
     box.addEventListener('pointerup', (e) => {
-      if (!klineDragState.active) return;
+      if (!klineDragState.active || e.pointerType === 'touch') return;
       klineDragState.active = false;
       try { box.releasePointerCapture(e.pointerId); } catch (err) {}
     });
 
-    // 移动端双指缩放支持
     box.addEventListener('touchstart', (e) => {
-      if (e.touches.length === 2) {
+      const total = getCurrentCandles().length || 7;
+      const vis = Math.min(Math.max(klineVisibleCount, 4), total);
+      const maxStart = Math.max(total - vis, 0);
+      const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
+
+      if (e.touches.length === 1) {
+        klineDragState.active = true;
+        klineDragState.startX = e.touches[0].clientX;
+        klineDragState.startOffset = curStart;
+        klineDragState.pinchStartDist = 0;
+      } else if (e.touches.length === 2) {
+        klineDragState.active = false;
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
-        klineDragState.pinchDist = Math.hypot(dx, dy);
+        klineDragState.pinchStartDist = Math.max(Math.hypot(dx, dy), 20);
+        klineDragState.pinchStartVis = vis;
       }
     }, { passive: true });
 
     box.addEventListener('touchmove', (e) => {
-      if (e.touches.length === 2 && klineDragState.pinchDist > 0) {
+      const total = getCurrentCandles().length || 7;
+      if (e.touches.length === 1 && klineDragState.active) {
+        const dx = e.touches[0].clientX - klineDragState.startX;
+        const vis = Math.min(Math.max(klineVisibleCount, 4), total);
+        const maxStart = Math.max(total - vis, 0);
+        const pxPerCandle = Math.max((box.clientWidth || 320) / vis, 12);
+        const shift = -Math.round(dx / pxPerCandle);
+        klineStartOffset = Math.min(Math.max(klineDragState.startOffset + shift, 0), maxStart);
+        rerenderKlineChartOnly();
+      } else if (e.touches.length === 2 && klineDragState.pinchStartDist > 0) {
         const dx = e.touches[0].clientX - e.touches[1].clientX;
         const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.hypot(dx, dy);
-        if (Math.abs(dist - klineDragState.pinchDist) > 26) {
-          stepKlineZoom(dist < klineDragState.pinchDist ? 2 : -2);
-          klineDragState.pinchDist = dist;
-        }
+        const dist = Math.max(Math.hypot(dx, dy), 20);
+        /* 双指捏合（dist 变小）增加可见 K 线根数，双指张开（dist 变大）放大查看更少根数 */
+        const scale = klineDragState.pinchStartDist / dist;
+        const targetVis = klineDragState.pinchStartVis * scale;
+        setKlineVisibleCount(targetVis);
+      }
+    }, { passive: true });
+
+    box.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) {
+        klineDragState.pinchStartDist = 0;
+      }
+      if (e.touches.length === 0) {
+        klineDragState.active = false;
       }
     }, { passive: true });
   }
@@ -1544,14 +1605,17 @@
         method: 'POST',
         headers: buildBackendHeaders(true)
       });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = await res.json();
-      return {
-        exchange,
-        updatedAtMs: data.updatedAtMs || Date.now(),
-        updatedAtText: data.updatedAtText || formatDateTime(Date.now()),
-        stats: data.stats
-      };
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.stats) {
+          return {
+            exchange,
+            updatedAtMs: data.updatedAtMs || Date.now(),
+            updatedAtText: data.updatedAtText || formatDateTime(Date.now()),
+            stats: data.stats
+          };
+        }
+      }
     }
     const tpl = MOCK_ACCOUNT_TEMPLATES[exchange] || MOCK_ACCOUNT_TEMPLATES.binance;
     const now = Date.now();
@@ -1601,118 +1665,7 @@
     if (tab.category === '账户状态') renderWorkspace();
   }
 
-  function startRealtimeMarketStream() {
-    if (liveSocket) {
-      try { liveSocket.close(); } catch (e) {}
-      liveSocket = null;
-    }
-
-    if (!ACCOUNT_USE_MOCK && backendCfg.baseUrl) {
-      const wsBase = backendCfg.baseUrl.replace(/^http/i, 'ws');
-      const tokenQ = backendCfg.token ? `?token=${encodeURIComponent(backendCfg.token)}` : '';
-      try {
-        liveSocket = new WebSocket(`${wsBase}/ws/account/live${tokenQ}`);
-        liveSocket.onopen = () => { liveStreamConnected = true; updateLiveStatusBadge(); };
-        liveSocket.onmessage = (evt) => {
-          try {
-            const msg = JSON.parse(evt.data);
-            if (msg && msg.exchange && msg.positions) {
-              livePositionsState[msg.exchange] = msg.positions;
-              if (msg.exchange === selectedExchange) applyLiveTickToDom(msg.positions);
-            }
-          } catch (e) {}
-        };
-        liveSocket.onclose = () => {
-          liveStreamConnected = false;
-          updateLiveStatusBadge();
-          if (liveStreamReconnectTimer) clearTimeout(liveStreamReconnectTimer);
-          liveStreamReconnectTimer = setTimeout(startRealtimeMarketStream, 1500);
-        };
-        liveSocket.onerror = () => { liveStreamConnected = false; updateLiveStatusBadge(); };
-        return;
-      } catch (e) {}
-    }
-
-    connectPublicExchangeTickerWs();
-  }
-
-  function connectPublicExchangeTickerWs() {
-    if (liveSocket) {
-      try { liveSocket.close(); } catch (e) {}
-      liveSocket = null;
-    }
-    try {
-      if (selectedExchange === 'binance') {
-        liveSocket = new WebSocket('wss://fstream.binance.com/stream?streams=btcusdt@markPrice@1s/solusdt@markPrice@1s');
-        liveSocket.onopen = () => { liveStreamConnected = true; updateLiveStatusBadge(); };
-        liveSocket.onmessage = (evt) => {
-          try {
-            const d = JSON.parse(evt.data)?.data;
-            if (d && d.s && d.p) updateLiveMarkPrice('binance', d.s, Number(d.p));
-          } catch (e) {}
-        };
-      } else {
-        liveSocket = new WebSocket('wss://ws.okx.com:8443/ws/v5/public');
-        liveSocket.onopen = () => {
-          liveStreamConnected = true;
-          updateLiveStatusBadge();
-          liveSocket.send(JSON.stringify({ op: 'subscribe', args: [{ channel: 'mark-price', instId: 'ETH-USDT-SWAP' }] }));
-        };
-        liveSocket.onmessage = (evt) => {
-          try {
-            const arr = JSON.parse(evt.data)?.data;
-            if (Array.isArray(arr) && arr[0]) updateLiveMarkPrice('okx', arr[0].instId, Number(arr[0].markPx));
-          } catch (e) {}
-        };
-      }
-      liveSocket.onclose = () => { liveStreamConnected = false; updateLiveStatusBadge(); };
-      liveSocket.onerror = () => { liveStreamConnected = false; updateLiveStatusBadge(); };
-    } catch (e) {
-      liveStreamConnected = false;
-      updateLiveStatusBadge();
-    }
-  }
-
-  function updateLiveMarkPrice(exchange, symbol, liveMarkPx) {
-    if (!liveMarkPx || Number.isNaN(liveMarkPx)) return;
-    const stateObj = livePositionsState[exchange];
-    if (!stateObj || !Array.isArray(stateObj.items)) return;
-
-    let changed = false;
-    stateObj.items.forEach(item => {
-      if (item.symbol === symbol) {
-        item.mark = liveMarkPx;
-        const dir = item.side === 'long' ? 1 : -1;
-        const rawPnl = (liveMarkPx - Number(item.entry)) * Number(item.qty || 1) * dir;
-        item.upnl = Number(rawPnl.toFixed(2));
-        const initMargin = (Number(item.entry) * Number(item.qty || 1)) / Number(item.lev || 10);
-        item.roi = initMargin > 0 ? Number(((item.upnl / initMargin) * 100).toFixed(1)) : item.roi;
-        changed = true;
-      }
-    });
-
-    if (changed) {
-      const baseTpl = MOCK_ACCOUNT_TEMPLATES[exchange].positions;
-      const totalUpnl = Number(stateObj.items.reduce((s, x) => s + Number(x.upnl || 0), 0).toFixed(2));
-      stateObj.upnl = totalUpnl;
-      stateObj.equity = Number((baseTpl.equity - baseTpl.upnl + totalUpnl).toFixed(2));
-      if (exchange === selectedExchange) applyLiveTickToDom(stateObj);
-    }
-  }
-
-  function updateLiveStatusBadge() {
-    const el = document.getElementById('accLiveStreamTag');
-    if (!el) return;
-    if (liveStreamConnected) {
-      el.style.color = '#10b981';
-      el.textContent = '● 实时行情流已同步';
-    } else {
-      el.style.color = '#f59e0b';
-      el.textContent = '● 连接实时行情流...';
-    }
-  }
-
-  function applyLiveTickToDom(posData) {
+  function renderPositionsDom() {
     const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
     if (tab.category !== '账户状态') return;
 
@@ -1723,19 +1676,16 @@
     const listEl = document.getElementById('accPositionsList');
     if (!eqEl || !avEl || !upnlEl || !listEl) return;
 
+    const posData = realPositionsState[selectedExchange] || { equity: 0, availMargin: 0, upnl: 0, items: [], syncedAt: '' };
     eqEl.textContent = formatPlainU(posData.equity);
     avEl.textContent = formatPlainU(posData.availMargin);
     upnlEl.textContent = formatSignedU(posData.upnl);
     upnlEl.className = `acc-kpi-val ${posData.upnl >= 0 ? 'text-up' : 'text-down'}`;
-    if (timeEl) {
-      const now = new Date();
-      const ms = String(now.getMilliseconds()).padStart(3, '0');
-      timeEl.textContent = `同步: ${now.toTimeString().split(' ')[0]}.${ms}`;
-    }
+    if (timeEl) timeEl.textContent = posData.syncedAt || getNowTime();
 
     const items = posData.items || [];
     if (!items.length) {
-      listEl.innerHTML = `<div style="font-size:12px;color:#64748b;padding:12px 0;text-align:center;">当前交易所暂无持有仓位</div>`;
+      listEl.innerHTML = `<div style="font-size:12px;color:#64748b;padding:12px 0;text-align:center;">暂无持仓</div>`;
       return;
     }
 
@@ -1853,20 +1803,20 @@
               </div>
             `;
           }).join('')
-        : `<div style="font-size:12px;color:#64748b;padding:16px 0;text-align:center;">该月份暂无每日盈亏记录</div>`;
+        : `<div style="font-size:12px;color:#64748b;padding:16px 0;text-align:center;">暂无记录</div>`;
       bodyHtml = `<div style="display:flex;flex-direction:column;gap:8px;padding:6px 0;">${barsHtml}</div>`;
     }
 
     const selectedDayVal = Object.prototype.hasOwnProperty.call(daysData, calSelectedDay)
       ? formatSignedU(daysData[calSelectedDay])
-      : '0.00 U（无已实现盈亏）';
+      : '0.00 U';
 
     return `
       <div class="okx-pnl-card">
         <div class="okx-pnl-header">
           <div>
-            <div style="font-size:15px;font-weight:bold;color:#f8fafc;">每日盈亏 <span style="font-size:12px;color:#64748b;">ⓘ</span></div>
-            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">截至 ${escapeHtml(monthRecord.asOfDate)} 的收益额</div>
+            <div style="font-size:15px;font-weight:bold;color:#f8fafc;">每日盈亏</div>
+            <div style="font-size:12px;color:#94a3b8;margin-top:4px;">截至 ${escapeHtml(monthRecord.asOfDate)}</div>
             <div class="${periodPnlClass}" style="font-size:22px;font-weight:bold;margin-top:2px;font-variant-numeric:tabular-nums;">
               ${formatSignedDollar(periodPnlVal)}
             </div>
@@ -1874,8 +1824,8 @@
 
           <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
             <div class="okx-view-toggle">
-              <button type="button" class="okx-view-btn ${calViewMode === 'calendar' ? 'active' : ''}" title="日历视图" onclick="switchCalViewMode('calendar')">📅</button>
-              <button type="button" class="okx-view-btn ${calViewMode === 'bar' ? 'active' : ''}" title="柱状图视图" onclick="switchCalViewMode('bar')">📊</button>
+              <button type="button" class="okx-view-btn ${calViewMode === 'calendar' ? 'active' : ''}" onclick="switchCalViewMode('calendar')">📅</button>
+              <button type="button" class="okx-view-btn ${calViewMode === 'bar' ? 'active' : ''}" onclick="switchCalViewMode('bar')">📊</button>
             </div>
             <button type="button" class="okx-month-btn" onclick="openYmPicker()">
               <span>‹</span><span>${escapeHtml(calSelectedYm)}</span>
@@ -1885,9 +1835,8 @@
 
         ${bodyHtml}
 
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:11px;color:#94a3b8;border-top:1px solid #1e2d3d;padding-top:8px;flex-wrap:wrap;gap:6px;">
-          <span>选中（${calSelectedYm}-${String(calSelectedDay).padStart(2, '0')}）：<strong style="color:#e2e8f0;">${selectedDayVal}</strong></span>
-          <span>点 <strong style="color:#e2e8f0;">‹ ${escapeHtml(calSelectedYm)}</strong> 切换年月</span>
+        <div style="font-size:11px;color:#94a3b8;border-top:1px solid #1e2d3d;padding-top:8px;">
+          <span>${calSelectedYm}-${String(calSelectedDay).padStart(2, '0')}：<strong style="color:#e2e8f0;">${selectedDayVal}</strong></span>
         </div>
       </div>
     `;
@@ -1927,15 +1876,13 @@
       <div class="rank-grid-2">
         <div class="acc-card">
           <div class="acc-card-head">
-            <div class="acc-card-title">🏆 盈利排名 Top 10</div>
-            <span style="font-size:11px;color:#34d399;">单笔盈利降序</span>
+            <div class="acc-card-title">盈利排名 Top 10</div>
           </div>
           <div class="rank-list">${renderRows(topWins, true)}</div>
         </div>
         <div class="acc-card">
           <div class="acc-card-head">
-            <div class="acc-card-title">📉 亏损排名 Top 10</div>
-            <span style="font-size:11px;color:#f87171;">单笔亏损降序</span>
+            <div class="acc-card-title">亏损排名 Top 10</div>
           </div>
           <div class="rank-list">${renderRows(topLosses, false)}</div>
         </div>
@@ -1951,7 +1898,6 @@
       <div class="ym-modal-mask" onclick="closeYmPicker(event)">
         <div class="ym-sheet" onclick="event.stopPropagation()">
           <div class="ym-handle"></div>
-          <div style="text-align:center;font-size:13px;color:#94a3b8;">选择年份与月份</div>
           <div class="ym-wheels">
             <div class="ym-wheel-col">
               ${years.map(y => `<div class="ym-option ${ymPickerYear === y ? 'active' : ''}" onclick="selectPickerYear(${y})">${y}</div>`).join('')}
@@ -2005,41 +1951,33 @@
         <div class="acc-grid-main">
           <div class="acc-card">
             <div class="acc-card-head">
-              <div class="acc-card-title">
-                <span>【当前持仓】</span>
-                <span id="accLiveStreamTag" style="font-size:11px;color:${liveStreamConnected ? '#10b981' : '#f59e0b'};font-weight:normal;">
-                  ${liveStreamConnected ? '● 实时行情流已同步' : '● 连接实时行情流...'}
-                </span>
-              </div>
-              <div class="acc-meta"><span id="accPosUpdatedTime">同步: ${getNowTime()}</span></div>
+              <div class="acc-card-title">当前持仓</div>
+              <div class="acc-meta"><span id="accPosUpdatedTime">${getNowTime()}</span></div>
             </div>
 
             <div class="acc-kpi-grid">
               <div class="acc-kpi-box">
                 <div class="acc-kpi-label">总权益</div>
-                <div class="acc-kpi-val" id="accEqVal">--</div>
+                <div class="acc-kpi-val" id="accEqVal">0.00 U</div>
               </div>
               <div class="acc-kpi-box">
                 <div class="acc-kpi-label">可用保证金</div>
-                <div class="acc-kpi-val" id="accAvailVal">--</div>
+                <div class="acc-kpi-val" id="accAvailVal">0.00 U</div>
               </div>
               <div class="acc-kpi-box">
                 <div class="acc-kpi-label">未实现盈亏</div>
-                <div class="acc-kpi-val" id="accUpnlVal">--</div>
+                <div class="acc-kpi-val" id="accUpnlVal">0.00 U</div>
               </div>
             </div>
 
             <div class="pos-card-list" id="accPositionsList">
-              <div style="font-size:12px;color:#64748b;padding:10px 0;">正在同步实时仓位...</div>
+              <div style="font-size:12px;color:#64748b;padding:12px 0;text-align:center;">暂无持仓</div>
             </div>
           </div>
 
           <div class="acc-card">
             <div class="acc-card-head">
-              <div class="acc-card-title">
-                <span>【资金状态】</span>
-                <span style="font-size:11px;color:#38bdf8;font-weight:normal;">每6小时保存快照</span>
-              </div>
+              <div class="acc-card-title">资金状态</div>
               <div class="acc-meta">
                 <span>${escapeHtml(snap.updatedAtText)}</span>
                 <button type="button" class="btn" style="padding:3px 8px;" onclick="manualRefreshAccountStats()" ${syncingAccountStats ? 'disabled' : ''}>
@@ -2050,7 +1988,7 @@
 
             <div class="fund-subbox">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 净值 · 收益率 · 收益额 K线</span>
+                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">净值 · 收益率 · 收益额</span>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <div class="mini-tabs">
                     <button type="button" class="mini-tab-btn ${accChartMetric === 'nv' ? 'active' : ''}" onclick="switchAccChartMetric('nv')">净值</button>
@@ -2069,33 +2007,22 @@
               <div class="fund-summary-bar">
                 <div><div style="font-size:10.5px;color:#64748b;">当前净值</div><strong>${Number(kSeries.latestNv).toFixed(3)}</strong></div>
                 <div><div style="font-size:10.5px;color:#64748b;">收益率</div><strong class="${roiColor}">${roiSign}${Number(kSeries.totalRoi).toFixed(1)}%</strong></div>
-                <div><div style="font-size:10.5px;color:#64748b;">区间收益额</div><strong class="${pnlColor}">${formatSignedU(pnlAmt)}</strong></div>
+                <div><div style="font-size:10.5px;color:#64748b;">收益额</div><strong class="${pnlColor}">${formatSignedU(pnlAmt)}</strong></div>
                 <div><div style="font-size:10.5px;color:#64748b;">净出入金</div><strong class="text-warn">${formatSignedU(kSeries.netCashflow)}</strong></div>
               </div>
 
               <div class="okx-kline-wrap" id="okxKlineBox">
                 <div class="okx-kline-toolbar">
                   <div class="okx-ohlc-strip" id="okxOhlcStrip">${formatOhlcSummary(activeCandle, accChartMetric)}</div>
-                  <div class="okx-zoom-btns">
-                    <button type="button" class="okx-zoom-btn" title="向左滑动" onclick="shiftKlinePan(-2)">‹</button>
-                    <button type="button" class="okx-zoom-btn" title="放大（减少显示根数）" onclick="stepKlineZoom(-2)">＋</button>
-                    <button type="button" class="okx-zoom-btn" title="缩小（增加显示根数）" onclick="stepKlineZoom(2)">－</button>
-                    <button type="button" class="okx-zoom-btn" title="向右滑动" onclick="shiftKlinePan(2)">›</button>
-                  </div>
                 </div>
                 ${renderCandlestickSvgHtml(slice, start, activeGlobalIdx, accChartMetric)}
-              </div>
-
-              <div style="display:flex;justify-content:space-between;font-size:10.5px;color:#64748b;">
-                <span>左右拖动平移 · 双指/滚轮/＋－缩放 · 点按蜡烛看详情</span>
-                <span>显示 ${slice.length}/${candles.length} 根</span>
               </div>
             </div>
 
             <div class="fund-bottom-grid">
               <div class="fund-subbox">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">2. 胜率比</span>
+                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">胜率比</span>
                   <div class="mini-tabs">
                     <button type="button" class="mini-tab-btn ${accWinrateScope === 'day' ? 'active' : ''}" onclick="switchAccWinrate('day')">日</button>
                     <button type="button" class="mini-tab-btn ${accWinrateScope === 'week' ? 'active' : ''}" onclick="switchAccWinrate('week')">周</button>
@@ -2104,12 +2031,12 @@
                   </div>
                 </div>
                 <div class="metric-big ${wr.rate >= 50 ? 'text-up' : 'text-warn'}">${Number(wr.rate).toFixed(1)}%</div>
-                <div class="metric-sub">盈利 ${wr.wins} 笔 / 已平仓 ${wr.total} 笔</div>
+                <div class="metric-sub">${wr.wins} / ${wr.total}</div>
               </div>
 
               <div class="fund-subbox">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">3. 盈亏比</span>
+                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">盈亏比</span>
                   <div class="mini-tabs">
                     <button type="button" class="mini-tab-btn ${accPlrScope === 'day' ? 'active' : ''}" onclick="switchAccPlr('day')">日</button>
                     <button type="button" class="mini-tab-btn ${accPlrScope === 'week' ? 'active' : ''}" onclick="switchAccPlr('week')">周</button>
@@ -2118,7 +2045,7 @@
                   </div>
                 </div>
                 <div class="metric-big" style="color:#38bdf8;">1 : ${Number(plr.ratio).toFixed(2)}</div>
-                <div class="metric-sub">均盈 ${formatPlainU(plr.avgWin)} / 均亏 ${formatPlainU(plr.avgLoss)}</div>
+                <div class="metric-sub">${formatPlainU(plr.avgWin)} / ${formatPlainU(plr.avgLoss)}</div>
               </div>
             </div>
           </div>
@@ -2197,14 +2124,14 @@
     selectedExchange = ex;
     klineStartOffset = null;
     klineSelectedIdx = null;
-    startRealtimeMarketStream();
     syncExchangeStats(ex, false).then(() => {
       renderWorkspace();
-      applyLiveTickToDom(livePositionsState[selectedExchange]);
+      renderPositionsDom();
       bindKlineGestures();
     });
+    if (ex === 'okx') fetchRealOkxOverview();
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
@@ -2213,42 +2140,42 @@
     klineStartOffset = null;
     klineSelectedIdx = null;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function switchAccChartMetric(metric) {
     accChartMetric = metric;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function switchAccWinrate(scope) {
     accWinrateScope = scope;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function switchAccPlr(scope) {
     accPlrScope = scope;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function switchCalViewMode(mode) {
     calViewMode = mode;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function selectCalDay(day) {
     calSelectedDay = day;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
@@ -2258,7 +2185,7 @@
     ymPickerMonth = Number(m) || 12;
     ymPickerOpen = true;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
@@ -2266,21 +2193,21 @@
     if (event) event.stopPropagation();
     ymPickerOpen = false;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function selectPickerYear(y) {
     ymPickerYear = y;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   function selectPickerMonth(m) {
     ymPickerMonth = m;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
@@ -2289,14 +2216,15 @@
     calSelectedDay = 1;
     ymPickerOpen = false;
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
   async function manualRefreshAccountStats() {
     await syncExchangeStats(selectedExchange, true);
+    if (selectedExchange === 'okx') await fetchRealOkxOverview();
     renderWorkspace();
-    applyLiveTickToDom(livePositionsState[selectedExchange]);
+    renderPositionsDom();
     bindKlineGestures();
   }
 
@@ -2331,20 +2259,20 @@
       textEl.textContent = labelText || '已连接';
     } else {
       badge.classList.add('warn');
-      textEl.textContent = labelText || '后端未连';
+      textEl.textContent = labelText || '未连接';
     }
   }
 
   function openBackendConfigPrompt() {
-    const nextUrl = prompt('后端服务地址（例如 https://jiushizhu.duckdns.org）：', backendCfg.baseUrl || '');
+    const nextUrl = prompt('后端服务地址：', backendCfg.baseUrl || '');
     if (nextUrl === null) return;
-    const nextToken = prompt('BACKEND_TOKEN（若后端未设置可留空）：', backendCfg.token || '');
+    const nextToken = prompt('后端口令（可选）：', backendCfg.token || '');
     if (nextToken === null) return;
 
     backendCfg = { baseUrl: normalizeBaseUrl(nextUrl), token: String(nextToken || '').trim() };
     saveBackendConfig();
     syncFromBackend(true);
-    startRealtimeMarketStream();
+    fetchRealOkxOverview();
   }
 
   function buildBackendHeaders(includeJson = true) {
@@ -2388,9 +2316,9 @@
     overlay.className = 'center-toast-overlay';
     overlay.innerHTML = `
       <div class="center-toast-box">
-        <div class="center-toast-title">⚠️ ${escapeHtml(agent.nickname)} 启动未成功</div>
+        <div class="center-toast-title">${escapeHtml(agent.nickname)} 启动失败</div>
         <div class="center-toast-line"><span class="center-toast-label">原因：</span>${escapeHtml(diag.why)}</div>
-        <div class="center-toast-line"><span class="center-toast-label">错在：</span>${escapeHtml(diag.where)}</div>
+        <div class="center-toast-line"><span class="center-toast-label">位置：</span>${escapeHtml(diag.where)}</div>
         <div class="center-toast-line"><span class="center-toast-label">建议：</span>${escapeHtml(diag.how)}</div>
       </div>
     `;
@@ -2405,14 +2333,14 @@
     const base = normalizeBaseUrl(api.baseUrl);
     const msg = String(err && err.message ? err.message : '');
 
-    if (!key) return { why: '缺少 API Key，无法通过接口鉴权。', where: 'API Key 为空。', how: '点“编辑”填入 Key 并“保存”后重试。' };
-    if (!model) return { why: '缺少真实 Model ID。', where: 'Model ID 为空。', how: '填写可用模型名后重试。' };
-    if (!base) return { why: '接口地址 Base URL 为空。', where: 'Base URL。', how: '填入合法接口根地址后重试。' };
-    if (/high demand|503|429|quota|overloaded/i.test(msg)) return { why: '模型服务端高负载或触发限流。', where: `${model}。`, how: '稍后重试或切换模型。' };
-    if (/api key|unauthorized|401|403|permission/i.test(msg)) return { why: '密钥无效或无权限。', where: 'API Key。', how: '核对 Key 与权限。' };
-    if (/model|not found|404|unexpected model/i.test(msg)) return { why: '模型名不可用或路径不匹配。', where: `${model} / ${base}。`, how: '检查模型名与接口地址。' };
-    if (/load failed|failed to fetch|networkerror|timeout|cors|mixed content/i.test(msg)) return { why: '请求后端失败或网络异常。', where: `${backendCfg.baseUrl || '未配置'}。`, how: '检查后端服务与 HTTPS 配置。' };
-    return { why: msg || '连接未成功返回。', where: `${model}。`, how: '检查配置后重试。' };
+    if (!key) return { why: '缺少 API Key', where: 'API Key', how: '填写 API Key 并保存后重试' };
+    if (!model) return { why: '缺少 Model ID', where: 'Model ID', how: '填写模型名称后重试' };
+    if (!base) return { why: '接口地址为空', where: 'Base URL', how: '填写接口根地址后重试' };
+    if (/high demand|503|429|quota|overloaded/i.test(msg)) return { why: '服务端繁忙或触发限流', where: model, how: '稍后重试或更换模型' };
+    if (/api key|unauthorized|401|403|permission/i.test(msg)) return { why: '密钥无效或无权限', where: 'API Key', how: '核对密钥与权限' };
+    if (/model|not found|404|unexpected model/i.test(msg)) return { why: '模型不可用或路径不匹配', where: `${model} / ${base}`, how: '检查模型名与接口地址' };
+    if (/load failed|failed to fetch|networkerror|timeout|cors|mixed content/i.test(msg)) return { why: '网络或后端请求失败', where: backendCfg.baseUrl || '未配置', how: '检查后端服务状态' };
+    return { why: msg || '连接失败', where: model, how: '检查配置后重试' };
   }
 
   function normalizeAgentsList(parsed) {
@@ -2475,7 +2403,7 @@
       name: mode.name,
       boundModeId: mode.id,
       isGroupChat: false,
-      messages: [{ senderType: 'system', senderName: '系统', text: `模式聊天室「${mode.name}」已就绪。`, time: getNowTime() }]
+      messages: [{ senderType: 'system', senderName: '系统', text: `${mode.name}已就绪`, time: getNowTime() }]
     };
   }
 
@@ -2485,7 +2413,7 @@
     if (!groupRoom) {
       groupRoom = {
         id: GROUP_ROOM_ID, name: GROUP_CHAT_NAME, boundModeId: null, isGroupChat: true,
-        messages: [{ senderType: 'system', senderName: '系统', text: '欢迎来到「集团聊天」。', time: getNowTime() }]
+        messages: [{ senderType: 'system', senderName: '系统', text: `${GROUP_CHAT_NAME}已就绪`, time: getNowTime() }]
       };
     } else {
       groupRoom.id = GROUP_ROOM_ID; groupRoom.name = GROUP_CHAT_NAME; groupRoom.isGroupChat = true; groupRoom.boundModeId = null;
@@ -2509,7 +2437,7 @@
   }
 
   async function pushStateToBackend() {
-    if (!backendCfg.baseUrl) { updateBackendBadge(false, '无后端地址'); return false; }
+    if (!backendCfg.baseUrl) { updateBackendBadge(false, '未连接'); return false; }
     try {
       const res = await fetch(`${backendCfg.baseUrl}/api/state`, {
         method: 'POST',
@@ -2519,11 +2447,11 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       updateBackendBadge(true, '已连接');
       return true;
-    } catch (err) { updateBackendBadge(false, '后端未连'); return false; }
+    } catch (err) { updateBackendBadge(false, '未连接'); return false; }
   }
 
   async function syncFromBackend(showAlertOnFail = false) {
-    if (!backendCfg.baseUrl) { updateBackendBadge(false, '无后端地址'); if (showAlertOnFail) alert('请先填写后端服务地址'); return false; }
+    if (!backendCfg.baseUrl) { updateBackendBadge(false, '未连接'); if (showAlertOnFail) alert('请先配置后端地址'); return false; }
     try {
       const res = await fetch(`${backendCfg.baseUrl}/api/state`, { method: 'GET', headers: buildBackendHeaders(false) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -2539,11 +2467,11 @@
         if (remote.activeRoomId && chatRooms.some(r => r.id === remote.activeRoomId)) activeRoomId = remote.activeRoomId;
       } else { await pushStateToBackend(); }
       updateBackendBadge(true, '已连接');
-      renderSidebar(); renderTopTabs(); renderWorkspace();
+      renderSidebar(); renderTopTabs(); renderWorkspace(); renderPositionsDom(); bindKlineGestures();
       return true;
     } catch (err) {
-      updateBackendBadge(false, '后端未连');
-      if (showAlertOnFail) alert(`连接后端失败：${err.message}`);
+      updateBackendBadge(false, '未连接');
+      if (showAlertOnFail) alert(`连接失败：${err.message}`);
       return false;
     }
   }
@@ -2635,15 +2563,17 @@
     } else if (category === '实时聊天') {
       const room = chatRooms.find(r => r.name === subItem);
       if (room) { activeRoomId = room.id; setHeaderModeLabel(room.name); }
+    } else if (category === '账户状态' && selectedExchange === 'okx') {
+      fetchRealOkxOverview();
     }
-    renderSidebar(); renderTopTabs(); renderWorkspace();
+    renderSidebar(); renderTopTabs(); renderWorkspace(); renderPositionsDom(); bindKlineGestures();
   }
 
   function renderTopTabs() {
     const bar = document.getElementById('topTabBar');
     bar.innerHTML = openTabs.map(tab => {
       const isActive = tab.key === activeTabKey;
-      const closeBtn = tab.pinned ? '' : `<span class="close-x" title="关闭" onclick="onCloseTab(event, '${tab.key}')">×</span>`;
+      const closeBtn = tab.pinned ? '' : `<span class="close-x" onclick="onCloseTab(event, '${tab.key}')">×</span>`;
       return `<div class="nav-pill ${tab.pinned ? 'pinned' : ''} ${isActive ? 'active' : ''}" onclick="onSwitchTab('${tab.key}')"><span>${escapeHtml(tab.label)}</span>${closeBtn}</div>`;
     }).join('');
   }
@@ -2656,8 +2586,10 @@
       if (room) { activeRoomId = room.id; setHeaderModeLabel(room.name); }
     } else if (tab && tab.category === '模式选择') {
       activeModeForConfig = tab.subItem; isAgentEditing = false; setHeaderModeLabel(tab.subItem);
+    } else if (tab && tab.category === '账户状态' && selectedExchange === 'okx') {
+      fetchRealOkxOverview();
     }
-    renderSidebar(); renderTopTabs(); renderWorkspace();
+    renderSidebar(); renderTopTabs(); renderWorkspace(); renderPositionsDom(); bindKlineGestures();
   }
 
   function onCloseTab(event, key) {
@@ -2677,13 +2609,13 @@
     const roomListHtml = chatRooms.map(r => `
       <div class="room-item ${r.id === room.id ? 'active' : ''}" onclick="selectRoom('${r.id}')">
         <div style="font-size:12.5px;font-weight:bold;color:#f1f5f9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(r.name)}</div>
-        <div style="font-size:10.5px;color:#64748b;">${r.isGroupChat ? '全局' : '模式'} · ${r.messages.length}条</div>
+        <div style="font-size:10.5px;color:#64748b;">${r.messages.length}条</div>
       </div>
     `).join('');
 
     const allowedTagsHtml = allowedAgents.length > 0
       ? allowedAgents.map(a => `<span class="scope-tag"><span class="status-lamp ${a.modelStatus === 'green' ? 'green' : 'yellow'}" style="width:7px;height:7px;margin-right:4px;"></span>${escapeHtml(a.nickname)}</span>`).join('')
-      : `<span style="color:#f59e0b;">当前模式暂未绑定 Agent</span>`;
+      : `<span style="color:#f59e0b;">未绑定 Agent</span>`;
 
     const messagesHtml = room.messages.length === 0
       ? `<div style="color:#64748b;font-size:12px;text-align:center;padding:24px;">暂无消息</div>`
@@ -2706,8 +2638,8 @@
           </div>
           <div class="chat-messages" id="chatMessagesBox">${messagesHtml}</div>
           <div class="chat-input-box">
-            <input class="form-input" id="chatInput" style="flex:1;min-width:140px;" placeholder="输入消息..." onkeydown="if(event.key==='Enter' && !sendingChat) sendChatMessage(false)">
-            <button class="btn btn-primary" onclick="sendChatMessage(false)" ${sendingChat ? 'disabled' : ''}>${sendingChat ? '输出中' : '发送'}</button>
+            <input class="form-input" id="chatInput" style="flex:1;min-width:140px;" placeholder="输入消息" onkeydown="if(event.key==='Enter' && !sendingChat) sendChatMessage(false)">
+            <button class="btn btn-primary" onclick="sendChatMessage(false)" ${sendingChat ? 'disabled' : ''}>${sendingChat ? '发送中' : '发送'}</button>
             <button class="btn" onclick="sendChatMessage(true)" ${sendingChat ? 'disabled' : ''}>模拟</button>
           </div>
         </div>
@@ -2733,12 +2665,12 @@
     const cleanKey = String(api.apiKey || '').trim();
     const cleanModel = String(api.modelId || '').trim();
     const baseUrl = normalizeBaseUrl(api.baseUrl);
-    if (!cleanKey) throw new Error(`Agent「${agent.nickname}」尚未配置 API Key`);
-    if (!cleanModel) throw new Error(`Agent「${agent.nickname}」尚未配置 Model ID`);
-    if (!baseUrl) throw new Error(`Agent「${agent.nickname}」尚未配置 Base URL`);
-    if (!backendCfg.baseUrl) throw new Error('尚未配置后端服务地址');
+    if (!cleanKey) throw new Error(`${agent.nickname} 缺少 API Key`);
+    if (!cleanModel) throw new Error(`${agent.nickname} 缺少 Model ID`);
+    if (!baseUrl) throw new Error(`${agent.nickname} 缺少 Base URL`);
+    if (!backendCfg.baseUrl) throw new Error('未配置后端地址');
 
-    const skillText = agent.skills && agent.skills.length ? `\n已挂载 Skills：${agent.skills.join('、')}` : '';
+    const skillText = agent.skills && agent.skills.length ? `\nSkills：${agent.skills.join('、')}` : '';
     const res = await fetch(`${backendCfg.baseUrl}/api/chat`, {
       method: 'POST',
       headers: buildBackendHeaders(true),
@@ -2756,7 +2688,7 @@
 
   async function sendChatMessage(isMock) {
     const inputEl = document.getElementById('chatInput');
-    const text = (inputEl && inputEl.value.trim()) || '请结合你的角色与技能，对当前行情给出一条简短评估。';
+    const text = (inputEl && inputEl.value.trim()) || '给出当前行情评估';
     const room = getActiveRoom();
     const members = getAllowedAgentsForRoom(room);
 
@@ -2765,7 +2697,7 @@
     saveRooms(); renderWorkspace(); scrollChatBottom();
 
     if (!members.length) {
-      room.messages.push({ senderType: 'system', senderName: '系统', text: '当前聊天室未绑定任何 Agent。', time: getNowTime() });
+      room.messages.push({ senderType: 'system', senderName: '系统', text: '未绑定 Agent', time: getNowTime() });
       saveRooms(); renderWorkspace(); scrollChatBottom();
       return;
     }
@@ -2774,15 +2706,15 @@
     for (let i = 0; i < members.length; i++) {
       const agent = members[i];
       if (isMock) {
-        room.messages.push({ senderType: 'agent', senderName: `${agent.nickname} [模拟]`, role: agent.role, modelId: agent.apiConfig.modelId, text: `收到「${text}」，以【${agent.role}】视角回复。`, time: getNowTime() });
+        room.messages.push({ senderType: 'agent', senderName: agent.nickname, role: agent.role, modelId: agent.apiConfig.modelId, text: `${agent.nickname}（${agent.role}）：${text}`, time: getNowTime() });
       } else {
         try {
-          const reply = await callSingleAgent(agent, `[频道：${room.name}] ${text}`);
+          const reply = await callSingleAgent(agent, `[${room.name}] ${text}`);
           agent.modelStatus = 'green'; saveAgents(false);
           room.messages.push({ senderType: 'agent', senderName: agent.nickname, role: agent.role, modelId: agent.apiConfig.modelId, text: reply, time: getNowTime() });
         } catch (err) {
           agent.modelStatus = 'yellow'; saveAgents(false);
-          room.messages.push({ senderType: 'agent', senderName: `${agent.nickname} [错误]`, role: agent.role, modelId: agent.apiConfig.modelId, text: `调用失败：${err.message}`, time: getNowTime() });
+          room.messages.push({ senderType: 'agent', senderName: agent.nickname, role: agent.role, modelId: agent.apiConfig.modelId, text: `错误：${err.message}`, time: getNowTime() });
         }
       }
       saveRooms(false); renderWorkspace(); scrollChatBottom();
@@ -2805,14 +2737,14 @@
 
     return `
       <div class="generator-card">
-        <div class="section-title"><span style="font-size:14.5px;">✨ 创建新模式与聊天室</span></div>
+        <div class="section-title"><span style="font-size:14.5px;">创建新模式</span></div>
         <div class="mode-pill-list">${modeChips}</div>
         <div class="form-group">
-          <label class="form-label">新模式名称</label>
-          <input class="form-input" id="newModeNameInput" placeholder="例如：模式预设3">
+          <label class="form-label">模式名称</label>
+          <input class="form-input" id="newModeNameInput" placeholder="模式预设3">
         </div>
         <div class="form-group">
-          <label class="form-label">参与成员</label>
+          <label class="form-label">成员</label>
           <div style="display:flex;flex-wrap:wrap;gap:8px;">${agentCheckboxes}</div>
         </div>
         <div><button class="btn btn-primary" onclick="createNewModeAndRoom()">生成</button></div>
@@ -2823,8 +2755,8 @@
   function createNewModeAndRoom() {
     const nameInput = document.getElementById('newModeNameInput');
     const rawName = (nameInput && nameInput.value.trim()) || `模式预设${modesData.length + 1}`;
-    if (rawName === GROUP_CHAT_NAME) { alert('不能使用“集团聊天”作为子模式名称'); return; }
-    if (modesData.some(m => m.name === rawName)) { alert(`模式「${rawName}」已存在`); return; }
+    if (rawName === GROUP_CHAT_NAME) { alert('名称不可用'); return; }
+    if (modesData.some(m => m.name === rawName)) { alert(`「${rawName}」已存在`); return; }
 
     const checkedIds = Array.from(document.querySelectorAll('.new-mode-agent-cb:checked')).map(el => el.value);
     const newMode = { id: `mode_${Date.now()}`, name: rawName, agentIds: checkedIds };
@@ -2860,7 +2792,7 @@
 
     if (tab.category === '账户状态') {
       ws.innerHTML = renderAccountStatusWorkspace();
-      applyLiveTickToDom(livePositionsState[selectedExchange]);
+      renderPositionsDom();
       bindKlineGestures();
       return;
     }
@@ -2886,7 +2818,6 @@
       activeModeForConfig = currentMode.name;
       const agent = getSelectedAgent();
       const api = agent.apiConfig;
-      const preset = PROVIDER_PRESETS[api.provider] || PROVIDER_PRESETS.openai_compat;
       const dis = isAgentEditing ? '' : 'disabled';
 
       const cards = agentsData.map(a => {
@@ -2898,13 +2829,13 @@
               <span class="status-lamp ${a.modelStatus === 'green' ? 'green' : 'yellow'}"></span>
             </div>
             <div style="font-size:11px;color:#38bdf8;margin-top:2px;">${escapeHtml(a.role)}</div>
-            <div style="font-size:11px;color:${inMode ? '#34d399' : '#64748b'};margin-top:2px;">${inMode ? '✓ 已参与' : '未参与'} · ${escapeHtml(a.apiConfig.modelId || '')}</div>
+            <div style="font-size:11px;color:${inMode ? '#34d399' : '#64748b'};margin-top:2px;">${inMode ? '已参与' : '未参与'} · ${escapeHtml(a.apiConfig.modelId || '')}</div>
           </div>
         `;
       }).join('');
 
       const skillChips = agent.skills.map((s, i) => `
-        <span class="skill-chip" onclick="${isAgentEditing ? `removeSkill(${i})` : ''}">⚡ ${escapeHtml(s)}${isAgentEditing ? ' ×' : ''}</span>
+        <span class="skill-chip" onclick="${isAgentEditing ? `removeSkill(${i})` : ''}">${escapeHtml(s)}${isAgentEditing ? ' ×' : ''}</span>
       `).join('');
 
       const isSpinning = checkingAgentId === agent.id;
@@ -2934,13 +2865,13 @@
 
             <div class="config-grid">
               <div class="form-group"><label class="form-label">昵称</label><input class="form-input" value="${escapeHtml(agent.nickname)}" ${dis} oninput="updateAgent('nickname', this.value)"></div>
-              <div class="form-group"><label class="form-label">角色定位</label><input class="form-input" value="${escapeHtml(agent.role)}" ${dis} oninput="updateAgent('role', this.value)"></div>
+              <div class="form-group"><label class="form-label">角色</label><input class="form-input" value="${escapeHtml(agent.role)}" ${dis} oninput="updateAgent('role', this.value)"></div>
               <div class="form-group"><label class="form-label">Temperature</label><input class="form-input" type="number" step="0.1" min="0" max="2" value="${api.temperature}" ${dis} oninput="updateApiConfig('temperature', Number(this.value))"></div>
             </div>
 
             <div class="section-box">
               <div class="section-title">
-                <span>🔌 大模型接口</span>
+                <span>模型接口</span>
                 <span class="model-status-indicator">
                   <button class="refresh-circle-btn ${isSpinning ? 'spinning' : ''}" onclick="refreshAgentModelStatus()" ${isSpinning ? 'disabled' : ''}>↻</button>
                   <span class="status-lamp ${lampClass}"></span>
@@ -2996,7 +2927,7 @@
     const agent = getSelectedAgent();
     if (checkingAgentId) return;
     checkingAgentId = agent.id; renderWorkspace();
-    try { await callSingleAgent(agent, '在线状态检测，请仅回复：OK', 16); agent.modelStatus = 'green'; }
+    try { await callSingleAgent(agent, 'OK', 16); agent.modelStatus = 'green'; }
     catch (err) { agent.modelStatus = 'yellow'; showCenterFailureToast(agent, err); }
     finally { checkingAgentId = null; saveAgents(); renderWorkspace(); }
   }
@@ -3020,7 +2951,7 @@
   }
   function removeSkill(idx) { if (!isAgentEditing) return; getSelectedAgent().skills.splice(idx, 1); try { localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(agentsData)); } catch (e) {} renderWorkspace(); }
   function addAgent() {
-    const newAgent = makeAgent('agent_' + Date.now(), `Agent ${agentsData.length + 1}`, '自定义角色', 'openai_compat', 'gpt-4o-mini', '', '', []);
+    const newAgent = makeAgent('agent_' + Date.now(), `Agent ${agentsData.length + 1}`, '交易助手', 'openai_compat', 'gpt-4o-mini', '', '', []);
     agentsData.push(newAgent); modesData.forEach(m => m.agentIds.push(newAgent.id));
     selectedAgentId = newAgent.id; isAgentEditing = true; saveModes(false); saveAgents(); renderWorkspace();
   }
@@ -3035,8 +2966,10 @@
   renderTopTabs();
   refreshAllExchangesSixHourCheck(false);
   renderWorkspace();
+  renderPositionsDom();
+  bindKlineGestures();
   syncFromBackend(false);
-  startRealtimeMarketStream();
+  fetchRealOkxOverview();
 
   setInterval(() => { refreshAllExchangesSixHourCheck(true); }, SIX_HOURS_MS);
 </script>
