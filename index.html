@@ -267,6 +267,203 @@
     overflow-y: auto;
   }
 
+  /* 账户状态控制面板样式 */
+  .acc-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .acc-top-bar {
+    background-color: #0f1a29;
+    border: 1px solid #1d2e42;
+    border-radius: 8px;
+    padding: 10px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .acc-exchange-switch {
+    display: inline-flex;
+    background-color: #09111b;
+    border: 1px solid #1e3147;
+    border-radius: 6px;
+    padding: 3px;
+    gap: 4px;
+  }
+  .acc-switch-btn {
+    padding: 6px 14px;
+    border-radius: 5px;
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .acc-switch-btn.active {
+    background-color: #10b981;
+    color: #06281e;
+  }
+  .acc-grid-main {
+    display: grid;
+    grid-template-columns: 1.05fr 1.35fr;
+    gap: 14px;
+    align-items: start;
+  }
+  .acc-card {
+    background-color: #0f1a29;
+    border: 1px solid #1d2e42;
+    border-radius: 8px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .acc-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-bottom: 1px solid #1e2d3d;
+    padding-bottom: 8px;
+  }
+  .acc-card-title {
+    font-size: 14px;
+    font-weight: bold;
+    color: #f8fafc;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .acc-meta {
+    font-size: 11px;
+    color: #94a3b8;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .acc-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .acc-kpi-box {
+    background-color: #132133;
+    border: 1px solid #1e3147;
+    border-radius: 6px;
+    padding: 9px 10px;
+  }
+  .acc-kpi-label {
+    font-size: 11px;
+    color: #94a3b8;
+    margin-bottom: 3px;
+  }
+  .acc-kpi-val {
+    font-size: 14px;
+    font-weight: bold;
+    color: #f8fafc;
+  }
+  .pos-card-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .pos-row-card {
+    background-color: #132133;
+    border: 1px solid #1e3147;
+    border-radius: 6px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .pos-badge {
+    font-size: 11px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-left: 6px;
+    font-weight: bold;
+  }
+  .pos-long {
+    background-color: rgba(16, 185, 129, 0.16);
+    color: #34d399;
+  }
+  .pos-short {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #fca5a5;
+  }
+  .text-up { color: #34d399; }
+  .text-down { color: #f87171; }
+  .text-warn { color: #fbbf24; }
+
+  .fund-subbox {
+    background-color: #132133;
+    border: 1px solid #1e3147;
+    border-radius: 7px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .mini-tabs {
+    display: inline-flex;
+    background-color: #0b131e;
+    border: 1px solid #22354c;
+    border-radius: 5px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .mini-tab-btn {
+    padding: 3px 9px;
+    border: none;
+    border-radius: 4px;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 11px;
+    cursor: pointer;
+  }
+  .mini-tab-btn.active {
+    background-color: #38bdf8;
+    color: #061826;
+    font-weight: bold;
+  }
+  .fund-summary-bar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: #cbd5e1;
+  }
+  .fund-chart-svg {
+    width: 100%;
+    height: 175px;
+    display: block;
+    background-color: #0b131e;
+    border: 1px solid #1e2d3d;
+    border-radius: 6px;
+  }
+  .fund-bottom-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .metric-big {
+    font-size: 20px;
+    font-weight: bold;
+    margin-top: 2px;
+  }
+  .metric-sub {
+    font-size: 11px;
+    color: #94a3b8;
+  }
+
   .wireframe-grid {
     height: 100%;
     min-height: 360px;
@@ -652,12 +849,17 @@
     font-weight: bold;
   }
 
+  @media (max-width: 960px) {
+    .acc-grid-main, .fund-bottom-grid { grid-template-columns: 1fr; }
+  }
+
   @media (max-width: 768px) {
     .clock-box { font-size: 16px; }
     .menu-parent { font-size: 13px; padding: 9px 6px; }
     .sub-menu-item { font-size: 12px; padding: 6px 8px; }
     .wireframe-grid { grid-template-columns: 1fr; grid-template-rows: auto; }
     .agent-layout, .chat-layout { grid-template-columns: 1fr; }
+    .acc-kpi-grid { grid-template-columns: 1fr; }
   }
 </style>
 </head>
@@ -815,8 +1017,532 @@
     AGENTS: 'MULTI_AGENT_V5_AGENTS',
     MODES: 'MULTI_AGENT_V5_MODES',
     ROOMS: 'MULTI_AGENT_V5_ROOMS',
-    BACKEND_CFG: 'MULTI_AGENT_V5_BACKEND_CFG'
+    BACKEND_CFG: 'MULTI_AGENT_V5_BACKEND_CFG',
+    ACCOUNT_SNAPSHOTS: 'MULTI_AGENT_V5_ACCOUNT_SNAPSHOTS'
   };
+
+  // 接入真实后端后可将 ACCOUNT_USE_MOCK 改为 false
+  const ACCOUNT_USE_MOCK = true;
+  const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
+
+  const MOCK_ACCOUNT_TEMPLATES = {
+    binance: {
+      name: '币安',
+      positions: {
+        equity: 12680.40,
+        availMargin: 6420.00,
+        upnl: 865.20,
+        items: [
+          { symbol: 'BTCUSDT', side: 'long', lev: 20, size: '0.45 BTC', entry: 96420, mark: 97880, upnl: 657.00, roi: 30.2, liqDist: '6.9%' },
+          { symbol: 'SOLUSDT', side: 'short', lev: 15, size: '95 SOL', entry: 218.4, mark: 216.2, upnl: 208.20, roi: 15.1, liqDist: '8.4%' }
+        ]
+      },
+      stats: {
+        kline: {
+          day: {
+            latestNv: 1.384,
+            totalRoi: 38.4,
+            netCashflow: 2000,
+            points: [
+              { label: '11-28', nv: 1.05, roi: 5.0, cf: 0 },
+              { label: '11-29', nv: 1.12, roi: 12.0, cf: 0 },
+              { label: '11-30', nv: 1.09, roi: 9.0, cf: 2000 },
+              { label: '12-01', nv: 1.19, roi: 19.0, cf: 0 },
+              { label: '12-02', nv: 1.27, roi: 27.0, cf: 0 },
+              { label: '12-03', nv: 1.33, roi: 33.0, cf: 0 },
+              { label: '12-04', nv: 1.384, roi: 38.4, cf: 0 }
+            ]
+          },
+          month: {
+            latestNv: 1.384,
+            totalRoi: 38.4,
+            netCashflow: 5000,
+            points: [
+              { label: '2026-08', nv: 1.00, roi: 0.0, cf: 3000 },
+              { label: '2026-09', nv: 1.14, roi: 14.0, cf: 0 },
+              { label: '2026-10', nv: 1.22, roi: 22.0, cf: 2000 },
+              { label: '2026-11', nv: 1.09, roi: 9.0, cf: 0 },
+              { label: '2026-12', nv: 1.384, roi: 38.4, cf: 0 }
+            ]
+          },
+          year: {
+            latestNv: 1.384,
+            totalRoi: 38.4,
+            netCashflow: 8000,
+            points: [
+              { label: '2024', nv: 0.92, roi: -8.0, cf: 3000 },
+              { label: '2025', nv: 1.18, roi: 18.0, cf: 5000 },
+              { label: '2026', nv: 1.384, roi: 38.4, cf: 0 }
+            ]
+          }
+        },
+        winRate: {
+          today: { rate: 66.7, wins: 4, total: 6 },
+          total: { rate: 57.5, wins: 46, total: 80 }
+        },
+        plr: {
+          today: { ratio: 2.40, avgWin: 312.0, avgLoss: 130.0 },
+          total: { ratio: 2.15, avgWin: 279.5, avgLoss: 130.0 }
+        }
+      }
+    },
+    okx: {
+      name: '欧易',
+      positions: {
+        equity: 6840.00,
+        availMargin: 3925.00,
+        upnl: -112.50,
+        items: [
+          { symbol: 'ETH-USDT-SWAP', side: 'long', lev: 25, size: '3.2 ETH', entry: 3685, mark: 3649.8, upnl: -112.50, roi: -23.8, liqDist: '4.7%' }
+        ]
+      },
+      stats: {
+        kline: {
+          day: {
+            latestNv: 1.162,
+            totalRoi: 16.2,
+            netCashflow: -500,
+            points: [
+              { label: '11-28', nv: 1.02, roi: 2.0, cf: 0 },
+              { label: '11-29', nv: 1.08, roi: 8.0, cf: 0 },
+              { label: '11-30', nv: 1.11, roi: 11.0, cf: 0 },
+              { label: '12-01', nv: 1.06, roi: 6.0, cf: -500 },
+              { label: '12-02', nv: 1.13, roi: 13.0, cf: 0 },
+              { label: '12-03', nv: 1.19, roi: 19.0, cf: 0 },
+              { label: '12-04', nv: 1.162, roi: 16.2, cf: 0 }
+            ]
+          },
+          month: {
+            latestNv: 1.162,
+            totalRoi: 16.2,
+            netCashflow: 1500,
+            points: [
+              { label: '2026-09', nv: 1.00, roi: 0.0, cf: 2000 },
+              { label: '2026-10', nv: 1.09, roi: 9.0, cf: 0 },
+              { label: '2026-11', nv: 1.19, roi: 19.0, cf: -500 },
+              { label: '2026-12', nv: 1.162, roi: 16.2, cf: 0 }
+            ]
+          },
+          year: {
+            latestNv: 1.162,
+            totalRoi: 16.2,
+            netCashflow: 2000,
+            points: [
+              { label: '2025', nv: 1.04, roi: 4.0, cf: 2000 },
+              { label: '2026', nv: 1.162, roi: 16.2, cf: 0 }
+            ]
+          }
+        },
+        winRate: {
+          today: { rate: 50.0, wins: 2, total: 4 },
+          total: { rate: 53.8, wins: 28, total: 52 }
+        },
+        plr: {
+          today: { ratio: 1.85, avgWin: 222.0, avgLoss: 120.0 },
+          total: { ratio: 1.92, avgWin: 211.2, avgLoss: 110.0 }
+        }
+      }
+    }
+  };
+
+  function formatDateTime(ts) {
+    const d = new Date(ts);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  }
+
+  function loadAccountSnapshots() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.ACCOUNT_SNAPSHOTS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) {}
+    return {};
+  }
+
+  function saveAccountSnapshots(snapshots) {
+    try {
+      localStorage.setItem(STORAGE_KEYS.ACCOUNT_SNAPSHOTS, JSON.stringify(snapshots));
+    } catch (e) {}
+  }
+
+  let accountSnapshots = loadAccountSnapshots();
+  let selectedExchange = 'binance'; // 'binance' | 'okx'
+  let accKlinePeriod = 'day'; // 'day' | 'month' | 'year'
+  let accWinrateScope = 'today'; // 'today' | 'total'
+  let accPlrScope = 'today'; // 'today' | 'total'
+  let accChartHoverText = '';
+  let syncingAccountStats = false;
+
+  async function buildSnapshotForExchange(exchange) {
+    if (!ACCOUNT_USE_MOCK && backendCfg.baseUrl) {
+      const res = await fetch(`${backendCfg.baseUrl}/api/account/stats/sync?exchange=${encodeURIComponent(exchange)}`, {
+        method: 'POST',
+        headers: buildBackendHeaders(true)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      return {
+        exchange,
+        updatedAtMs: data.updatedAtMs || Date.now(),
+        updatedAtText: data.updatedAtText || formatDateTime(Date.now()),
+        stats: data.stats
+      };
+    }
+    const tpl = MOCK_ACCOUNT_TEMPLATES[exchange] || MOCK_ACCOUNT_TEMPLATES.binance;
+    const now = Date.now();
+    return {
+      exchange,
+      updatedAtMs: now,
+      updatedAtText: formatDateTime(now),
+      stats: JSON.parse(JSON.stringify(tpl.stats))
+    };
+  }
+
+  async function syncExchangeStats(exchange, force = false) {
+    const existing = accountSnapshots[exchange];
+    const isExpired = !existing || (Date.now() - (existing.updatedAtMs || 0) >= SIX_HOURS_MS);
+    if (!force && !isExpired) {
+      return existing;
+    }
+    if (syncingAccountStats && !force) return existing;
+
+    syncingAccountStats = true;
+    try {
+      const snap = await buildSnapshotForExchange(exchange);
+      accountSnapshots[exchange] = snap;
+      saveAccountSnapshots(accountSnapshots);
+      return snap;
+    } catch (e) {
+      if (existing) return existing;
+      const tpl = MOCK_ACCOUNT_TEMPLATES[exchange] || MOCK_ACCOUNT_TEMPLATES.binance;
+      const fallback = {
+        exchange,
+        updatedAtMs: Date.now(),
+        updatedAtText: formatDateTime(Date.now()),
+        stats: JSON.parse(JSON.stringify(tpl.stats))
+      };
+      accountSnapshots[exchange] = fallback;
+      saveAccountSnapshots(accountSnapshots);
+      return fallback;
+    } finally {
+      syncingAccountStats = false;
+    }
+  }
+
+  async function refreshAllExchangesSixHourCheck(force = false) {
+    await Promise.all([
+      syncExchangeStats('binance', force),
+      syncExchangeStats('okx', force)
+    ]);
+    const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
+    if (tab.category === '账户状态') {
+      renderWorkspace();
+    }
+  }
+
+  async function fetchLivePositions(exchange) {
+    if (!ACCOUNT_USE_MOCK && backendCfg.baseUrl) {
+      const res = await fetch(`${backendCfg.baseUrl}/api/account/positions?exchange=${encodeURIComponent(exchange)}`, {
+        method: 'GET',
+        headers: buildBackendHeaders(false)
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return await res.json();
+    }
+    const tpl = MOCK_ACCOUNT_TEMPLATES[exchange] || MOCK_ACCOUNT_TEMPLATES.binance;
+    const jitter = ((Date.now() % 7) - 3) * 1.8;
+    const items = tpl.positions.items.map((item, idx) => {
+      const delta = idx === 0 ? jitter : -jitter * 0.6;
+      const upnl = Number((item.upnl + delta).toFixed(2));
+      return { ...item, upnl };
+    });
+    const upnlSum = Number(items.reduce((acc, i) => acc + i.upnl, 0).toFixed(2));
+    const equity = Number((tpl.positions.equity + (upnlSum - tpl.positions.upnl)).toFixed(2));
+    return {
+      equity,
+      availMargin: tpl.positions.availMargin,
+      upnl: upnlSum,
+      items,
+      updatedAtText: getNowTime()
+    };
+  }
+
+  async function pollAccountPositionsOnce() {
+    const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
+    if (tab.category !== '账户状态') return;
+    try {
+      const posData = await fetchLivePositions(selectedExchange);
+      updateAccountPositionsDom(posData);
+    } catch (e) {
+      const timeEl = document.getElementById('accPosUpdatedTime');
+      if (timeEl) timeEl.textContent = `${getNowTime()} (同步异常)`;
+    }
+  }
+
+  function formatSignedU(val) {
+    const num = Number(val || 0);
+    const sign = num > 0 ? '+' : '';
+    return `${sign}${num.toFixed(2)} U`;
+  }
+
+  function formatPlainU(val) {
+    return `${Number(val || 0).toFixed(2)} U`;
+  }
+
+  function updateAccountPositionsDom(posData) {
+    const eqEl = document.getElementById('accEqVal');
+    const avEl = document.getElementById('accAvailVal');
+    const upnlEl = document.getElementById('accUpnlVal');
+    const timeEl = document.getElementById('accPosUpdatedTime');
+    const listEl = document.getElementById('accPositionsList');
+    if (!eqEl || !avEl || !upnlEl || !listEl) return;
+
+    eqEl.textContent = formatPlainU(posData.equity);
+    avEl.textContent = formatPlainU(posData.availMargin);
+    upnlEl.textContent = formatSignedU(posData.upnl);
+    upnlEl.className = `acc-kpi-val ${posData.upnl >= 0 ? 'text-up' : 'text-down'}`;
+    if (timeEl) timeEl.textContent = `实时: ${posData.updatedAtText || getNowTime()}`;
+
+    const items = posData.items || [];
+    if (!items.length) {
+      listEl.innerHTML = `<div style="font-size:12px;color:#64748b;padding:12px 0;text-align:center;">当前交易所暂无持有仓位</div>`;
+      return;
+    }
+
+    listEl.innerHTML = items.map(item => {
+      const isLong = item.side === 'long';
+      const pnlClass = item.upnl >= 0 ? 'text-up' : 'text-down';
+      const roiSign = item.roi >= 0 ? '+' : '';
+      return `
+        <div class="pos-row-card">
+          <div>
+            <div style="font-size:13px;font-weight:bold;color:#f8fafc;">
+              ${escapeHtml(item.symbol)}
+              <span class="pos-badge ${isLong ? 'pos-long' : 'pos-short'}">${isLong ? '做多' : '做空'} ${escapeHtml(item.lev)}x</span>
+            </div>
+            <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
+              持仓 ${escapeHtml(item.size)} · 开仓 ${escapeHtml(item.entry)} · 标记 ${escapeHtml(item.mark)} · 距强平 ${escapeHtml(item.liqDist)}
+            </div>
+          </div>
+          <div style="text-align:right;">
+            <div class="acc-kpi-val ${pnlClass}" style="font-size:13px;">${formatSignedU(item.upnl)}</div>
+            <div style="font-size:11px;" class="${pnlClass}">${roiSign}${Number(item.roi).toFixed(1)}%</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function renderAccountStatusWorkspace() {
+    const exMeta = MOCK_ACCOUNT_TEMPLATES[selectedExchange] || MOCK_ACCOUNT_TEMPLATES.binance;
+    const snap = accountSnapshots[selectedExchange] || {
+      updatedAtText: formatDateTime(Date.now()),
+      stats: JSON.parse(JSON.stringify(exMeta.stats))
+    };
+    const stats = snap.stats;
+    const kSeries = stats.kline[accKlinePeriod] || stats.kline.day;
+    const wr = stats.winRate[accWinrateScope] || stats.winRate.today;
+    const plr = stats.plr[accPlrScope] || stats.plr.today;
+
+    const pts = kSeries.points || [];
+    const w = 600, h = 175, padX = 28, padY = 18;
+    const vals = pts.map(p => p.nv);
+    const minV = Math.min(...vals);
+    const maxV = Math.max(...vals);
+    const span = (maxV - minV) || 0.05;
+
+    const coords = pts.map((p, idx) => {
+      const x = padX + (idx * (w - padX * 2)) / Math.max(pts.length - 1, 1);
+      const y = padY + (1 - (p.nv - minV) / span) * (h - padY * 2);
+      return { x, y, p };
+    });
+
+    const polyPoints = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
+    const areaPath = coords.length
+      ? `M ${coords[0].x.toFixed(1)},${h - padY} L ${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1].x.toFixed(1)},${h - padY} Z`
+      : '';
+
+    const circlesSvg = coords.map((c, idx) => {
+      const hasCf = Number(c.p.cf || 0) !== 0;
+      const fill = hasCf ? '#f59e0b' : '#10b981';
+      const r = hasCf ? 5.5 : 3.5;
+      const cfInfo = hasCf ? ` · 出入金 ${formatSignedU(c.p.cf)}` : '';
+      const infoText = `${c.p.label}｜净值 ${Number(c.p.nv).toFixed(3)}｜收益率（含出入金修正） ${c.p.roi >= 0 ? '+' : ''}${Number(c.p.roi).toFixed(1)}%${cfInfo}`;
+      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" style="cursor:pointer;" onmouseenter="setAccChartHover(${idx})" onclick="setAccChartHover(${idx})" data-hover="${escapeHtml(infoText)}"></circle>`;
+    }).join('');
+
+    const roiColor = kSeries.totalRoi >= 0 ? 'text-up' : 'text-down';
+    const roiSign = kSeries.totalRoi >= 0 ? '+' : '';
+
+    return `
+      <div class="acc-panel">
+        <div class="acc-top-bar">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <strong style="font-size:15px;color:#f8fafc;">账户状态控制面板</strong>
+            <span style="font-size:12px;color:#34d399;">当前查看：${escapeHtml(exMeta.name)}</span>
+          </div>
+          <div class="acc-exchange-switch">
+            <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
+            <button type="button" class="acc-switch-btn ${selectedExchange === 'okx' ? 'active' : ''}" onclick="switchAccountExchange('okx')">欧易</button>
+          </div>
+        </div>
+
+        <div class="acc-grid-main">
+          <!-- 左栏：【当前持仓】实时刷新 -->
+          <div class="acc-card">
+            <div class="acc-card-head">
+              <div class="acc-card-title">
+                <span>【当前持仓】</span>
+                <span style="font-size:11px;color:#10b981;font-weight:normal;">● 实时刷新 (3s)</span>
+              </div>
+              <div class="acc-meta">
+                <span id="accPosUpdatedTime">实时: ${getNowTime()}</span>
+              </div>
+            </div>
+
+            <div class="acc-kpi-grid">
+              <div class="acc-kpi-box">
+                <div class="acc-kpi-label">账户总权益</div>
+                <div class="acc-kpi-val" id="accEqVal">--</div>
+              </div>
+              <div class="acc-kpi-box">
+                <div class="acc-kpi-label">可用保证金</div>
+                <div class="acc-kpi-val" id="accAvailVal">--</div>
+              </div>
+              <div class="acc-kpi-box">
+                <div class="acc-kpi-label">未实现盈亏</div>
+                <div class="acc-kpi-val" id="accUpnlVal">--</div>
+              </div>
+            </div>
+
+            <div class="pos-card-list" id="accPositionsList">
+              <div style="font-size:12px;color:#64748b;padding:10px 0;">正在拉取实时仓位...</div>
+            </div>
+          </div>
+
+          <!-- 右栏：【资金状态】每 6 小时刷新并保存最新数据 -->
+          <div class="acc-card">
+            <div class="acc-card-head">
+              <div class="acc-card-title">
+                <span>【资金状态】</span>
+                <span style="font-size:11px;color:#38bdf8;font-weight:normal;">每6小时刷新并保存</span>
+              </div>
+              <div class="acc-meta">
+                <span>上次保存: ${escapeHtml(snap.updatedAtText)}</span>
+                <button type="button" class="btn" style="padding:3px 9px;" onclick="manualRefreshAccountStats()" ${syncingAccountStats ? 'disabled' : ''}>
+                  ${syncingAccountStats ? '刷新中...' : '立即刷新'}
+                </button>
+              </div>
+            </div>
+
+            <!-- 1. 交易所账户资金净值走势图（收益率含出入金修正，日K / 月K / 年K） -->
+            <div class="fund-subbox">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 资金净值与收益率走势（含出入金修正）</span>
+                <div class="mini-tabs">
+                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'day' ? 'active' : ''}" onclick="switchAccKline('day')">日K</button>
+                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'month' ? 'active' : ''}" onclick="switchAccKline('month')">月K</button>
+                  <button type="button" class="mini-tab-btn ${accKlinePeriod === 'year' ? 'active' : ''}" onclick="switchAccKline('year')">年K</button>
+                </div>
+              </div>
+
+              <div class="fund-summary-bar">
+                <span>净值: <strong>${Number(kSeries.latestNv).toFixed(3)}</strong></span>
+                <span>收益率: <strong class="${roiColor}">${roiSign}${Number(kSeries.totalRoi).toFixed(1)}%</strong></span>
+                <span>累计净出入金: <strong class="text-warn">${formatSignedU(kSeries.netCashflow)}</strong></span>
+              </div>
+
+              <svg class="fund-chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+                <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#1e2d3d" stroke-dasharray="4 4"></line>
+                <path d="${areaPath}" fill="rgba(16, 185, 129, 0.14)"></path>
+                <polyline fill="none" stroke="#10b981" stroke-width="2.5" points="${polyPoints}"></polyline>
+                ${circlesSvg}
+              </svg>
+
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#94a3b8;">
+                <span id="accChartHoverText">${escapeHtml(accChartHoverText || '悬停或点击节点查看净值、出入金修正收益率与出入金变动（琥珀点为有出入金节点）')}</span>
+                <span>${pts.length ? `${escapeHtml(pts[0].label)} ~ ${escapeHtml(pts[pts.length - 1].label)}` : ''}</span>
+              </div>
+            </div>
+
+            <!-- 2. 胜率比（当日 / 总胜率） & 3. 盈亏比（当日 / 总盈亏比） -->
+            <div class="fund-bottom-grid">
+              <div class="fund-subbox">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">2. 胜率比</span>
+                  <div class="mini-tabs">
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'today' ? 'active' : ''}" onclick="switchAccWinrate('today')">当日</button>
+                    <button type="button" class="mini-tab-btn ${accWinrateScope === 'total' ? 'active' : ''}" onclick="switchAccWinrate('total')">总胜率</button>
+                  </div>
+                </div>
+                <div class="metric-big ${wr.rate >= 50 ? 'text-up' : 'text-warn'}">${Number(wr.rate).toFixed(1)}%</div>
+                <div class="metric-sub">盈利 ${wr.wins} 笔 / 已平仓 ${wr.total} 笔</div>
+              </div>
+
+              <div class="fund-subbox">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                  <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">3. 盈亏比</span>
+                  <div class="mini-tabs">
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'today' ? 'active' : ''}" onclick="switchAccPlr('today')">当日</button>
+                    <button type="button" class="mini-tab-btn ${accPlrScope === 'total' ? 'active' : ''}" onclick="switchAccPlr('total')">总盈亏比</button>
+                  </div>
+                </div>
+                <div class="metric-big" style="color:#38bdf8;">1 : ${Number(plr.ratio).toFixed(2)}</div>
+                <div class="metric-sub">均盈 ${formatPlainU(plr.avgWin)} / 均亏 ${formatPlainU(plr.avgLoss)}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function switchAccountExchange(ex) {
+    selectedExchange = ex;
+    accChartHoverText = '';
+    syncExchangeStats(ex, false).then(() => {
+      renderWorkspace();
+      pollAccountPositionsOnce();
+    });
+    renderWorkspace();
+    pollAccountPositionsOnce();
+  }
+
+  function switchAccKline(period) {
+    accKlinePeriod = period;
+    accChartHoverText = '';
+    renderWorkspace();
+  }
+
+  function switchAccWinrate(scope) {
+    accWinrateScope = scope;
+    renderWorkspace();
+  }
+
+  function switchAccPlr(scope) {
+    accPlrScope = scope;
+    renderWorkspace();
+  }
+
+  function setAccChartHover(idx) {
+    const exMeta = MOCK_ACCOUNT_TEMPLATES[selectedExchange] || MOCK_ACCOUNT_TEMPLATES.binance;
+    const snap = accountSnapshots[selectedExchange] || { stats: exMeta.stats };
+    const series = (snap.stats && snap.stats.kline && snap.stats.kline[accKlinePeriod]) || exMeta.stats.kline.day;
+    const item = series.points && series.points[idx];
+    if (!item) return;
+    const cfText = Number(item.cf || 0) !== 0 ? ` · 出入金 ${formatSignedU(item.cf)}` : '';
+    accChartHoverText = `${item.label}｜净值 ${Number(item.nv).toFixed(3)}｜收益率（含出入金修正） ${item.roi >= 0 ? '+' : ''}${Number(item.roi).toFixed(1)}%${cfText}`;
+    const el = document.getElementById('accChartHoverText');
+    if (el) el.textContent = accChartHoverText;
+  }
+
+  async function manualRefreshAccountStats() {
+    await syncExchangeStats(selectedExchange, true);
+    renderWorkspace();
+  }
 
   function loadBackendConfig() {
     try {
@@ -1773,6 +2499,12 @@
     const ws = document.getElementById('workspace');
     const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
 
+    if (tab.category === '账户状态') {
+      ws.innerHTML = renderAccountStatusWorkspace();
+      pollAccountPositionsOnce();
+      return;
+    }
+
     if (tab.category === '实时聊天') {
       ws.innerHTML = renderChatWorkspace();
       scrollChatBottom();
@@ -2082,8 +2814,19 @@
 
   renderSidebar();
   renderTopTabs();
+  refreshAllExchangesSixHourCheck(false);
   renderWorkspace();
   syncFromBackend(false);
+
+  // 【当前持仓】每 3 秒实时刷新
+  setInterval(() => {
+    pollAccountPositionsOnce();
+  }, 3000);
+
+  // 【资金状态】每 6 小时自动刷新并保存最新数据
+  setInterval(() => {
+    refreshAllExchangesSixHourCheck(true);
+  }, SIX_HOURS_MS);
 </script>
 </body>
 </html>
