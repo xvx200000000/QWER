@@ -368,6 +368,7 @@
     font-size: 14px;
     font-weight: bold;
     color: #f8fafc;
+    font-variant-numeric: tabular-nums;
   }
   .pos-card-list {
     display: flex;
@@ -444,10 +445,11 @@
     border-radius: 6px;
     padding: 8px 10px;
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
   }
   .fund-chart-svg {
     width: 100%;
-    height: 185px;
+    height: 210px;
     display: block;
     background-color: #0b131e;
     border: 1px solid #1e2d3d;
@@ -462,6 +464,7 @@
     font-size: 20px;
     font-weight: bold;
     margin-top: 2px;
+    font-variant-numeric: tabular-nums;
   }
   .metric-sub {
     font-size: 11px;
@@ -597,7 +600,7 @@
     margin-top: 2px;
   }
 
-  /* 年月滚轮选择弹窗（复刻欧易底部选择器） */
+  /* 年月滚轮选择弹窗 */
   .ym-modal-mask {
     position: fixed;
     inset: 0;
@@ -710,6 +713,23 @@
   .rank-no.top3-loss {
     background-color: rgba(239, 68, 68, 0.22);
     color: #f87171;
+  }
+
+  /* 交易所 API 密钥配置面板 */
+  .ex-api-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    max-width: 1080px;
+  }
+  .ex-api-card {
+    background-color: #0f1a29;
+    border: 1px solid #1d2e42;
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
   }
 
   .wireframe-grid {
@@ -1098,7 +1118,7 @@
   }
 
   @media (max-width: 960px) {
-    .acc-grid-main, .fund-bottom-grid, .rank-grid-2 { grid-template-columns: 1fr; }
+    .acc-grid-main, .fund-bottom-grid, .rank-grid-2, .ex-api-grid { grid-template-columns: 1fr; }
     .fund-summary-bar { grid-template-columns: repeat(2, 1fr); }
   }
 
@@ -1267,13 +1287,105 @@
     MODES: 'MULTI_AGENT_V5_MODES',
     ROOMS: 'MULTI_AGENT_V5_ROOMS',
     BACKEND_CFG: 'MULTI_AGENT_V5_BACKEND_CFG',
-    ACCOUNT_SNAPSHOTS: 'MULTI_AGENT_V6_ACCOUNT_SNAPSHOTS'
+    ACCOUNT_SNAPSHOTS: 'MULTI_AGENT_V7_ACCOUNT_SNAPSHOTS',
+    EXCHANGE_KEYS: 'MULTI_AGENT_V7_EXCHANGE_KEYS'
   };
 
-  // 接入真实后端后可将 ACCOUNT_USE_MOCK 改为 false
+  // 配置好后端交易所接口后改为 false，即可从真实账户拉取并由 WebSocket 毫秒级同步
   const ACCOUNT_USE_MOCK = true;
   const SIX_HOURS_MS = 6 * 60 * 60 * 1000;
 
+  // 交易所 API 密钥本地缓存与后端同步状态
+  function loadExchangeKeys() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.EXCHANGE_KEYS);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') {
+          return {
+            binance: {
+              apiKey: parsed.binance?.apiKey || '',
+              apiSecret: parsed.binance?.apiSecret || '',
+              status: parsed.binance?.status || 'yellow'
+            },
+            okx: {
+              apiKey: parsed.okx?.apiKey || '',
+              apiSecret: parsed.okx?.apiSecret || '',
+              passphrase: parsed.okx?.passphrase || '',
+              status: parsed.okx?.status || 'yellow'
+            }
+          };
+        }
+      }
+    } catch (e) {}
+    return {
+      binance: { apiKey: '', apiSecret: '', status: 'yellow' },
+      okx: { apiKey: '', apiSecret: '', passphrase: '', status: 'yellow' }
+    };
+  }
+
+  let exchangeKeys = loadExchangeKeys();
+  let exApiEditing = { binance: false, okx: false };
+  let exApiShowPlain = { binance: false, okx: false };
+  let exApiTesting = { binance: false, okx: false };
+
+  function saveExchangeKeysLocal() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.EXCHANGE_KEYS, JSON.stringify(exchangeKeys));
+    } catch (e) {}
+  }
+
+  async function saveAndSyncExchangeApi(ex) {
+    exApiEditing[ex] = false;
+    saveExchangeKeysLocal();
+    renderWorkspace();
+    if (!backendCfg.baseUrl) return;
+    try {
+      await fetch(`${backendCfg.baseUrl}/api/exchange/config`, {
+        method: 'POST',
+        headers: buildBackendHeaders(true),
+        body: JSON.stringify({
+          exchange: ex,
+          config: exchangeKeys[ex]
+        })
+      });
+    } catch (e) {}
+  }
+
+  async function testExchangeApiConnection(ex) {
+    if (exApiTesting[ex]) return;
+    const cfg = exchangeKeys[ex];
+    if (!cfg.apiKey || !cfg.apiSecret || (ex === 'okx' && !cfg.passphrase)) {
+      alert(`请先点“编辑”填写完整的 ${ex === 'binance' ? '币安' : '欧易'} API 凭证并保存`);
+      return;
+    }
+    exApiTesting[ex] = true;
+    renderWorkspace();
+    try {
+      if (!backendCfg.baseUrl) throw new Error('尚未配置后端服务地址');
+      const res = await fetch(`${backendCfg.baseUrl}/api/exchange/test`, {
+        method: 'POST',
+        headers: buildBackendHeaders(true),
+        body: JSON.stringify({ exchange: ex, config: cfg })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.detail || data.message || `HTTP ${res.status}`);
+      }
+      exchangeKeys[ex].status = 'green';
+      saveExchangeKeysLocal();
+      alert(`${ex === 'binance' ? '币安' : '欧易'} API 连接成功！实时行情与账户通道已就绪。`);
+    } catch (err) {
+      exchangeKeys[ex].status = 'yellow';
+      saveExchangeKeysLocal();
+      alert(`${ex === 'binance' ? '币安' : '欧易'} 测试连接未通过：${err.message}`);
+    } finally {
+      exApiTesting[ex] = false;
+      renderWorkspace();
+    }
+  }
+
+  // 每根 K 线均为标准 OHLC 结构：o(开)、h(高)、l(低)、c(收)，并附带出入金 cf
   const MOCK_ACCOUNT_TEMPLATES = {
     binance: {
       name: '币安',
@@ -1282,8 +1394,8 @@
         availMargin: 6420.00,
         upnl: 865.20,
         items: [
-          { symbol: 'BTCUSDT', side: 'long', lev: 20, size: '0.45 BTC', entry: 96420, mark: 97880, upnl: 657.00, roi: 30.2, liqDist: '6.9%' },
-          { symbol: 'SOLUSDT', side: 'short', lev: 15, size: '95 SOL', entry: 218.4, mark: 216.2, upnl: 208.20, roi: 15.1, liqDist: '8.4%' }
+          { symbol: 'BTCUSDT', side: 'long', lev: 20, qty: 0.45, size: '0.45 BTC', entry: 96420, mark: 97880, upnl: 657.00, roi: 30.2, liqDist: '6.9%' },
+          { symbol: 'SOLUSDT', side: 'short', lev: 15, qty: 95, size: '95 SOL', entry: 218.4, mark: 216.2, upnl: 208.20, roi: 15.1, liqDist: '8.4%' }
         ]
       },
       stats: {
@@ -1293,14 +1405,14 @@
             totalRoi: 38.4,
             pnlAmount: 3420.50,
             netCashflow: 2000,
-            points: [
-              { label: '11-28', nv: 1.05, roi: 5.0, pnl: 420.0, cf: 0 },
-              { label: '11-29', nv: 1.12, roi: 12.0, pnl: 1010.0, cf: 0 },
-              { label: '11-30', nv: 1.09, roi: 9.0, pnl: 760.0, cf: 2000 },
-              { label: '12-01', nv: 1.19, roi: 19.0, pnl: 1790.0, cf: 0 },
-              { label: '12-02', nv: 1.27, roi: 27.0, pnl: 2540.0, cf: 0 },
-              { label: '12-03', nv: 1.33, roi: 33.0, pnl: 3010.0, cf: 0 },
-              { label: '12-04', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
+            candles: [
+              { label: '11-28', nv: { o: 1.000, h: 1.072, l: 0.992, c: 1.050 }, roi: { o: 0.0, h: 7.2, l: -0.8, c: 5.0 }, pnl: { o: 0, h: 610, l: -70, c: 420 }, cf: 0 },
+              { label: '11-29', nv: { o: 1.050, h: 1.145, l: 1.038, c: 1.120 }, roi: { o: 5.0, h: 14.5, l: 3.8, c: 12.0 }, pnl: { o: 420, h: 1220, l: 310, c: 1010 }, cf: 0 },
+              { label: '11-30', nv: { o: 1.120, h: 1.132, l: 1.071, c: 1.090 }, roi: { o: 12.0, h: 13.2, l: 7.1, c: 9.0 }, pnl: { o: 1010, h: 1120, l: 600, c: 760 }, cf: 2000 },
+              { label: '12-01', nv: { o: 1.090, h: 1.215, l: 1.084, c: 1.190 }, roi: { o: 9.0, h: 21.5, l: 8.4, c: 19.0 }, pnl: { o: 760, h: 2030, l: 710, c: 1790 }, cf: 0 },
+              { label: '12-02', nv: { o: 1.190, h: 1.290, l: 1.175, c: 1.270 }, roi: { o: 19.0, h: 29.0, l: 17.5, c: 27.0 }, pnl: { o: 1790, h: 2720, l: 1650, c: 2540 }, cf: 0 },
+              { label: '12-03', nv: { o: 1.270, h: 1.352, l: 1.258, c: 1.330 }, roi: { o: 27.0, h: 35.2, l: 25.8, c: 33.0 }, pnl: { o: 2540, h: 3210, l: 2430, c: 3010 }, cf: 0 },
+              { label: '12-04', nv: { o: 1.330, h: 1.402, l: 1.318, c: 1.384 }, roi: { o: 33.0, h: 40.2, l: 31.8, c: 38.4 }, pnl: { o: 3010, h: 3590, l: 2900, c: 3420.5 }, cf: 0 }
             ]
           },
           week: {
@@ -1308,12 +1420,12 @@
             totalRoi: 38.4,
             pnlAmount: 3420.50,
             netCashflow: 2000,
-            points: [
-              { label: '第45周', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 3000 },
-              { label: '第46周', nv: 1.08, roi: 8.0, pnl: 640.0, cf: 0 },
-              { label: '第47周', nv: 1.16, roi: 16.0, pnl: 1280.0, cf: 0 },
-              { label: '第48周', nv: 1.25, roi: 25.0, pnl: 2150.0, cf: 2000 },
-              { label: '第49周', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
+            candles: [
+              { label: '第45周', nv: { o: 0.960, h: 1.025, l: 0.945, c: 1.000 }, roi: { o: -4.0, h: 2.5, l: -5.5, c: 0.0 }, pnl: { o: -320, h: 200, l: -440, c: 0 }, cf: 3000 },
+              { label: '第46周', nv: { o: 1.000, h: 1.110, l: 0.985, c: 1.080 }, roi: { o: 0.0, h: 11.0, l: -1.5, c: 8.0 }, pnl: { o: 0, h: 880, l: -120, c: 640 }, cf: 0 },
+              { label: '第47周', nv: { o: 1.080, h: 1.185, l: 1.060, c: 1.160 }, roi: { o: 8.0, h: 18.5, l: 6.0, c: 16.0 }, pnl: { o: 640, h: 1480, l: 480, c: 1280 }, cf: 0 },
+              { label: '第48周', nv: { o: 1.160, h: 1.275, l: 1.135, c: 1.250 }, roi: { o: 16.0, h: 27.5, l: 13.5, c: 25.0 }, pnl: { o: 1280, h: 2380, l: 1080, c: 2150 }, cf: 2000 },
+              { label: '第49周', nv: { o: 1.250, h: 1.402, l: 1.240, c: 1.384 }, roi: { o: 25.0, h: 40.2, l: 24.0, c: 38.4 }, pnl: { o: 2150, h: 3590, l: 2060, c: 3420.5 }, cf: 0 }
             ]
           },
           month: {
@@ -1321,12 +1433,12 @@
             totalRoi: 38.4,
             pnlAmount: 3420.50,
             netCashflow: 5000,
-            points: [
-              { label: '2026-08', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 3000 },
-              { label: '2026-09', nv: 1.14, roi: 14.0, pnl: 1120.0, cf: 0 },
-              { label: '2026-10', nv: 1.22, roi: 22.0, pnl: 1860.0, cf: 2000 },
-              { label: '2026-11', nv: 1.09, roi: 9.0, pnl: 760.0, cf: 0 },
-              { label: '2026-12', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
+            candles: [
+              { label: '2026-08', nv: { o: 0.950, h: 1.040, l: 0.920, c: 1.000 }, roi: { o: -5.0, h: 4.0, l: -8.0, c: 0.0 }, pnl: { o: -400, h: 320, l: -640, c: 0 }, cf: 3000 },
+              { label: '2026-09', nv: { o: 1.000, h: 1.175, l: 0.980, c: 1.140 }, roi: { o: 0.0, h: 17.5, l: -2.0, c: 14.0 }, pnl: { o: 0, h: 1400, l: -160, c: 1120 }, cf: 0 },
+              { label: '2026-10', nv: { o: 1.140, h: 1.255, l: 1.110, c: 1.220 }, roi: { o: 14.0, h: 25.5, l: 11.0, c: 22.0 }, pnl: { o: 1120, h: 2160, l: 880, c: 1860 }, cf: 2000 },
+              { label: '2026-11', nv: { o: 1.220, h: 1.240, l: 1.055, c: 1.090 }, roi: { o: 22.0, h: 24.0, l: 5.5, c: 9.0 }, pnl: { o: 1860, h: 2040, l: 460, c: 760 }, cf: 0 },
+              { label: '2026-12', nv: { o: 1.090, h: 1.402, l: 1.084, c: 1.384 }, roi: { o: 9.0, h: 40.2, l: 8.4, c: 38.4 }, pnl: { o: 760, h: 3590, l: 710, c: 3420.5 }, cf: 0 }
             ]
           },
           quarter: {
@@ -1334,11 +1446,11 @@
             totalRoi: 38.4,
             pnlAmount: 3420.50,
             netCashflow: 8000,
-            points: [
-              { label: '2026 Q1', nv: 0.96, roi: -4.0, pnl: -320.0, cf: 3000 },
-              { label: '2026 Q2', nv: 1.11, roi: 11.0, pnl: 940.0, cf: 3000 },
-              { label: '2026 Q3', nv: 1.21, roi: 21.0, pnl: 1780.0, cf: 2000 },
-              { label: '2026 Q4', nv: 1.384, roi: 38.4, pnl: 3420.5, cf: 0 }
+            candles: [
+              { label: '2026 Q1', nv: { o: 1.000, h: 1.030, l: 0.910, c: 0.960 }, roi: { o: 0.0, h: 3.0, l: -9.0, c: -4.0 }, pnl: { o: 0, h: 240, l: -720, c: -320 }, cf: 3000 },
+              { label: '2026 Q2', nv: { o: 0.960, h: 1.145, l: 0.945, c: 1.110 }, roi: { o: -4.0, h: 14.5, l: -5.5, c: 11.0 }, pnl: { o: -320, h: 1240, l: -460, c: 940 }, cf: 3000 },
+              { label: '2026 Q3', nv: { o: 1.110, h: 1.245, l: 1.080, c: 1.210 }, roi: { o: 11.0, h: 24.5, l: 8.0, c: 21.0 }, pnl: { o: 940, h: 2080, l: 680, c: 1780 }, cf: 2000 },
+              { label: '2026 Q4', nv: { o: 1.210, h: 1.402, l: 1.055, c: 1.384 }, roi: { o: 21.0, h: 40.2, l: 5.5, c: 38.4 }, pnl: { o: 1780, h: 3590, l: 460, c: 3420.5 }, cf: 0 }
             ]
           }
         },
@@ -1358,20 +1470,12 @@
           '2026-12': {
             asOfDate: '2026/12/04',
             periodPnl: 1284.60,
-            days: {
-              1: 210.40,
-              2: 486.20,
-              3: -192.00,
-              4: 780.00
-            }
+            days: { 1: 210.40, 2: 486.20, 3: -192.00, 4: 780.00 }
           },
           '2026-11': {
             asOfDate: '2026/11/30',
             periodPnl: -412.30,
-            days: {
-              2: 145.0, 5: -320.5, 8: 410.0, 11: 95.2, 14: -580.0,
-              18: 260.0, 21: 180.0, 25: -712.0, 28: 110.0
-            }
+            days: { 2: 145.0, 5: -320.5, 8: 410.0, 11: 95.2, 14: -580.0, 18: 260.0, 21: 180.0, 25: -712.0, 28: 110.0 }
           }
         },
         topWins: [
@@ -1407,7 +1511,7 @@
         availMargin: 3925.00,
         upnl: -112.50,
         items: [
-          { symbol: 'ETH-USDT-SWAP', side: 'long', lev: 25, size: '3.2 ETH', entry: 3685, mark: 3649.8, upnl: -112.50, roi: -23.8, liqDist: '4.7%' }
+          { symbol: 'ETH-USDT-SWAP', side: 'long', lev: 25, qty: 3.2, size: '3.2 ETH', entry: 3685, mark: 3649.8, upnl: -112.50, roi: -23.8, liqDist: '4.7%' }
         ]
       },
       stats: {
@@ -1417,14 +1521,14 @@
             totalRoi: 16.2,
             pnlAmount: -3116.89,
             netCashflow: -500,
-            points: [
-              { label: '11-28', nv: 1.02, roi: 2.0, pnl: 140.0, cf: 0 },
-              { label: '11-29', nv: 1.08, roi: 8.0, pnl: 560.0, cf: 0 },
-              { label: '11-30', nv: 1.11, roi: 11.0, pnl: 770.0, cf: 0 },
-              { label: '12-01', nv: 1.11, roi: 11.0, pnl: 0.0, cf: 0 },
-              { label: '12-02', nv: 1.12, roi: 12.0, pnl: 62.18, cf: 0 },
-              { label: '12-03', nv: 0.89, roi: -11.0, pnl: -3116.89, cf: 0 },
-              { label: '12-04', nv: 1.162, roi: 16.2, pnl: -3116.89, cf: 0 }
+            candles: [
+              { label: '11-28', nv: { o: 1.000, h: 1.035, l: 0.990, c: 1.020 }, roi: { o: 0.0, h: 3.5, l: -1.0, c: 2.0 }, pnl: { o: 0, h: 245, l: -70, c: 140 }, cf: 0 },
+              { label: '11-29', nv: { o: 1.020, h: 1.095, l: 1.012, c: 1.080 }, roi: { o: 2.0, h: 9.5, l: 1.2, c: 8.0 }, pnl: { o: 140, h: 665, l: 84, c: 560 }, cf: 0 },
+              { label: '11-30', nv: { o: 1.080, h: 1.125, l: 1.068, c: 1.110 }, roi: { o: 8.0, h: 12.5, l: 6.8, c: 11.0 }, pnl: { o: 560, h: 875, l: 476, c: 770 }, cf: 0 },
+              { label: '12-01', nv: { o: 1.110, h: 1.118, l: 1.102, c: 1.110 }, roi: { o: 11.0, h: 11.8, l: 10.2, c: 11.0 }, pnl: { o: 770, h: 825, l: 715, c: 770 }, cf: 0 },
+              { label: '12-02', nv: { o: 1.110, h: 1.132, l: 1.105, c: 1.120 }, roi: { o: 11.0, h: 13.2, l: 10.5, c: 12.0 }, pnl: { o: 770, h: 915, l: 735, c: 832.18 }, cf: 0 },
+              { label: '12-03', nv: { o: 1.120, h: 1.124, l: 0.870, c: 0.890 }, roi: { o: 12.0, h: 12.4, l: -13.0, c: -11.0 }, pnl: { o: 832.18, h: 860, l: -3280, c: -3116.89 }, cf: 0 },
+              { label: '12-04', nv: { o: 0.890, h: 1.175, l: 0.885, c: 1.162 }, roi: { o: -11.0, h: 17.5, l: -11.5, c: 16.2 }, pnl: { o: -3116.89, h: -2100, l: -3190, c: -2346.89 }, cf: 0 }
             ]
           },
           week: {
@@ -1432,12 +1536,12 @@
             totalRoi: 16.2,
             pnlAmount: 1120.40,
             netCashflow: 1500,
-            points: [
-              { label: '第45周', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
-              { label: '第46周', nv: 1.05, roi: 5.0, pnl: 340.0, cf: 0 },
-              { label: '第47周', nv: 1.11, roi: 11.0, pnl: 750.0, cf: -500 },
-              { label: '第48周', nv: 1.18, roi: 18.0, pnl: 1260.0, cf: 0 },
-              { label: '第49周', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
+            candles: [
+              { label: '第45周', nv: { o: 0.980, h: 1.020, l: 0.965, c: 1.000 }, roi: { o: -2.0, h: 2.0, l: -3.5, c: 0.0 }, pnl: { o: -140, h: 140, l: -245, c: 0 }, cf: 2000 },
+              { label: '第46周', nv: { o: 1.000, h: 1.068, l: 0.990, c: 1.050 }, roi: { o: 0.0, h: 6.8, l: -1.0, c: 5.0 }, pnl: { o: 0, h: 460, l: -70, c: 340 }, cf: 0 },
+              { label: '第47周', nv: { o: 1.050, h: 1.128, l: 1.040, c: 1.110 }, roi: { o: 5.0, h: 12.8, l: 4.0, c: 11.0 }, pnl: { o: 340, h: 870, l: 270, c: 750 }, cf: -500 },
+              { label: '第48周', nv: { o: 1.110, h: 1.195, l: 1.095, c: 1.180 }, roi: { o: 11.0, h: 19.5, l: 9.5, c: 18.0 }, pnl: { o: 750, h: 1365, l: 665, c: 1260 }, cf: 0 },
+              { label: '第49周', nv: { o: 1.180, h: 1.185, l: 0.870, c: 1.162 }, roi: { o: 18.0, h: 18.5, l: -13.0, c: 16.2 }, pnl: { o: 1260, h: 1295, l: -910, c: 1120.4 }, cf: 0 }
             ]
           },
           month: {
@@ -1445,11 +1549,11 @@
             totalRoi: 16.2,
             pnlAmount: 1120.40,
             netCashflow: 1500,
-            points: [
-              { label: '2026-09', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
-              { label: '2026-10', nv: 1.09, roi: 9.0, pnl: 620.0, cf: 0 },
-              { label: '2026-11', nv: 1.19, roi: 19.0, pnl: 1320.0, cf: -500 },
-              { label: '2026-12', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
+            candles: [
+              { label: '2026-09', nv: { o: 0.970, h: 1.030, l: 0.960, c: 1.000 }, roi: { o: -3.0, h: 3.0, l: -4.0, c: 0.0 }, pnl: { o: -210, h: 210, l: -280, c: 0 }, cf: 2000 },
+              { label: '2026-10', nv: { o: 1.000, h: 1.115, l: 0.985, c: 1.090 }, roi: { o: 0.0, h: 11.5, l: -1.5, c: 9.0 }, pnl: { o: 0, h: 790, l: -105, c: 620 }, cf: 0 },
+              { label: '2026-11', nv: { o: 1.090, h: 1.210, l: 1.075, c: 1.190 }, roi: { o: 9.0, h: 21.0, l: 7.5, c: 19.0 }, pnl: { o: 620, h: 1460, l: 520, c: 1320 }, cf: -500 },
+              { label: '2026-12', nv: { o: 1.190, h: 1.195, l: 0.870, c: 1.162 }, roi: { o: 19.0, h: 19.5, l: -13.0, c: 16.2 }, pnl: { o: 1320, h: 1355, l: -910, c: 1120.4 }, cf: 0 }
             ]
           },
           quarter: {
@@ -1457,10 +1561,10 @@
             totalRoi: 16.2,
             pnlAmount: 1120.40,
             netCashflow: 2000,
-            points: [
-              { label: '2026 Q2', nv: 1.00, roi: 0.0, pnl: 0.0, cf: 2000 },
-              { label: '2026 Q3', nv: 1.09, roi: 9.0, pnl: 620.0, cf: 0 },
-              { label: '2026 Q4', nv: 1.162, roi: 16.2, pnl: 1120.4, cf: 0 }
+            candles: [
+              { label: '2026 Q2', nv: { o: 0.960, h: 1.035, l: 0.950, c: 1.000 }, roi: { o: -4.0, h: 3.5, l: -5.0, c: 0.0 }, pnl: { o: -280, h: 245, l: -350, c: 0 }, cf: 2000 },
+              { label: '2026 Q3', nv: { o: 1.000, h: 1.120, l: 0.985, c: 1.090 }, roi: { o: 0.0, h: 12.0, l: -1.5, c: 9.0 }, pnl: { o: 0, h: 830, l: -105, c: 620 }, cf: 0 },
+              { label: '2026 Q4', nv: { o: 1.090, h: 1.210, l: 0.870, c: 1.162 }, roi: { o: 9.0, h: 21.0, l: -13.0, c: 16.2 }, pnl: { o: 620, h: 1460, l: -910, c: 1120.4 }, cf: 0 }
             ]
           }
         },
@@ -1480,18 +1584,12 @@
           '2026-12': {
             asOfDate: '2026/12/03',
             periodPnl: -3116.89,
-            days: {
-              1: 0.00,
-              2: 62.18,
-              3: -3179.07
-            }
+            days: { 1: 0.00, 2: 62.18, 3: -3179.07 }
           },
           '2026-11': {
             asOfDate: '2026/11/30',
             periodPnl: 742.50,
-            days: {
-              3: 185.0, 7: 310.0, 12: -140.0, 16: 290.0, 22: 197.5, 27: -100.0
-            }
+            days: { 3: 185.0, 7: 310.0, 12: -140.0, 16: 290.0, 22: 197.5, 27: -100.0 }
           }
         },
         topWins: [
@@ -1533,9 +1631,7 @@
     if (Math.abs(num) < 0.005) return '0.00';
     const sign = num > 0 ? '+' : '-';
     const abs = Math.abs(num);
-    if (abs >= 1000) {
-      return `${sign}${(abs / 1000).toFixed(1)}K`;
-    }
+    if (abs >= 1000) return `${sign}${(abs / 1000).toFixed(1)}K`;
     return `${sign}${abs.toFixed(2)}`;
   }
 
@@ -1557,17 +1653,27 @@
   }
 
   let accountSnapshots = loadAccountSnapshots();
-  let selectedExchange = 'binance'; // 'binance' | 'okx'
-  let accKlinePeriod = 'day'; // 'day' | 'week' | 'month' | 'quarter'
-  let accChartMetric = 'nv'; // 'nv' | 'roi' | 'pnl'
-  let accWinrateScope = 'day'; // 'day' | 'week' | 'month' | 'quarter'
-  let accPlrScope = 'day'; // 'day' | 'week' | 'month' | 'quarter'
+  let selectedExchange = 'binance';
+  let accKlinePeriod = 'day';
+  let accChartMetric = 'nv';
+  let accWinrateScope = 'day';
+  let accPlrScope = 'day';
   let accChartHoverText = '';
   let syncingAccountStats = false;
 
+  // WebSocket 同步实时行情状态
+  let liveSocket = null;
+  let liveStreamConnected = false;
+  let liveStreamReconnectTimer = null;
+  let liveFallbackTickerTimer = null;
+  let livePositionsState = {
+    binance: JSON.parse(JSON.stringify(MOCK_ACCOUNT_TEMPLATES.binance.positions)),
+    okx: JSON.parse(JSON.stringify(MOCK_ACCOUNT_TEMPLATES.okx.positions))
+  };
+
   // 每日盈亏日历状态
   let calSelectedYm = '2026-12';
-  let calViewMode = 'calendar'; // 'calendar' | 'bar'
+  let calViewMode = 'calendar';
   let calSelectedDay = 4;
   let ymPickerOpen = false;
   let ymPickerYear = 2026;
@@ -1601,9 +1707,7 @@
   async function syncExchangeStats(exchange, force = false) {
     const existing = accountSnapshots[exchange];
     const isExpired = !existing || (Date.now() - (existing.updatedAtMs || 0) >= SIX_HOURS_MS);
-    if (!force && !isExpired) {
-      return existing;
-    }
+    if (!force && !isExpired) return existing;
     if (syncingAccountStats && !force) return existing;
 
     syncingAccountStats = true;
@@ -1635,67 +1739,157 @@
       syncExchangeStats('okx', force)
     ]);
     const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
-    if (tab.category === '账户状态') {
-      renderWorkspace();
-    }
+    if (tab.category === '账户状态') renderWorkspace();
   }
 
-  async function fetchLivePositions(exchange) {
+  // 启动同步实时行情流（优先连接后端 WebSocket，直通交易所实时 Ticker 与持仓）
+  function startRealtimeMarketStream() {
+    if (liveFallbackTickerTimer) {
+      clearInterval(liveFallbackTickerTimer);
+      liveFallbackTickerTimer = null;
+    }
+    if (liveSocket) {
+      try { liveSocket.close(); } catch (e) {}
+      liveSocket = null;
+    }
+
     if (!ACCOUNT_USE_MOCK && backendCfg.baseUrl) {
-      const res = await fetch(`${backendCfg.baseUrl}/api/account/positions?exchange=${encodeURIComponent(exchange)}`, {
-        method: 'GET',
-        headers: buildBackendHeaders(false)
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      const wsBase = backendCfg.baseUrl.replace(/^http/i, 'ws');
+      const tokenQ = backendCfg.token ? `?token=${encodeURIComponent(backendCfg.token)}` : '';
+      try {
+        liveSocket = new WebSocket(`${wsBase}/ws/account/live${tokenQ}`);
+        liveSocket.onopen = () => {
+          liveStreamConnected = true;
+          updateLiveStatusBadge();
+        };
+        liveSocket.onmessage = (evt) => {
+          try {
+            const msg = JSON.parse(evt.data);
+            if (msg && msg.exchange && msg.positions) {
+              livePositionsState[msg.exchange] = msg.positions;
+              if (msg.exchange === selectedExchange) {
+                applyLiveTickToDom(msg.positions);
+              }
+            }
+          } catch (e) {}
+        };
+        liveSocket.onclose = () => {
+          liveStreamConnected = false;
+          updateLiveStatusBadge();
+          if (liveStreamReconnectTimer) clearTimeout(liveStreamReconnectTimer);
+          liveStreamReconnectTimer = setTimeout(startRealtimeMarketStream, 1500);
+        };
+        liveSocket.onerror = () => {
+          liveStreamConnected = false;
+          updateLiveStatusBadge();
+        };
+        return;
+      } catch (e) {}
     }
-    const tpl = MOCK_ACCOUNT_TEMPLATES[exchange] || MOCK_ACCOUNT_TEMPLATES.binance;
-    const jitter = ((Date.now() % 7) - 3) * 1.8;
-    const items = tpl.positions.items.map((item, idx) => {
-      const delta = idx === 0 ? jitter : -jitter * 0.6;
-      const upnl = Number((item.upnl + delta).toFixed(2));
-      return { ...item, upnl };
-    });
-    const upnlSum = Number(items.reduce((acc, i) => acc + i.upnl, 0).toFixed(2));
-    const equity = Number((tpl.positions.equity + (upnlSum - tpl.positions.upnl)).toFixed(2));
-    return {
-      equity,
-      availMargin: tpl.positions.availMargin,
-      upnl: upnlSum,
-      items,
-      updatedAtText: getNowTime()
-    };
+
+    // 演示环境：直连交易所公共行情 WebSocket（Binance / OKX 实时逐笔成交驱动持仓盈亏同步跳动）
+    connectPublicExchangeTickerWs();
   }
 
-  async function pollAccountPositionsOnce() {
+  function connectPublicExchangeTickerWs() {
+    if (liveSocket) {
+      try { liveSocket.close(); } catch (e) {}
+      liveSocket = null;
+    }
+    try {
+      if (selectedExchange === 'binance') {
+        liveSocket = new WebSocket('wss://fstream.binance.com/stream?streams=btcusdt@markPrice@1s/solusdt@markPrice@1s');
+        liveSocket.onopen = () => {
+          liveStreamConnected = true;
+          updateLiveStatusBadge();
+        };
+        liveSocket.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            const d = payload && payload.data;
+            if (!d || !d.s || !d.p) return;
+            updateLiveMarkPrice('binance', d.s, Number(d.p));
+          } catch (e) {}
+        };
+      } else {
+        liveSocket = new WebSocket('wss://ws.okx.com:8443/ws/v5/public');
+        liveSocket.onopen = () => {
+          liveStreamConnected = true;
+          updateLiveStatusBadge();
+          liveSocket.send(JSON.stringify({
+            op: 'subscribe',
+            args: [{ channel: 'mark-price', instId: 'ETH-USDT-SWAP' }]
+          }));
+        };
+        liveSocket.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            const arr = payload && payload.data;
+            if (!Array.isArray(arr) || !arr[0]) return;
+            updateLiveMarkPrice('okx', arr[0].instId, Number(arr[0].markPx));
+          } catch (e) {}
+        };
+      }
+
+      liveSocket.onclose = () => {
+        liveStreamConnected = false;
+        updateLiveStatusBadge();
+      };
+      liveSocket.onerror = () => {
+        liveStreamConnected = false;
+        updateLiveStatusBadge();
+      };
+    } catch (e) {
+      liveStreamConnected = false;
+      updateLiveStatusBadge();
+    }
+  }
+
+  function updateLiveMarkPrice(exchange, symbol, liveMarkPx) {
+    if (!liveMarkPx || Number.isNaN(liveMarkPx)) return;
+    const stateObj = livePositionsState[exchange];
+    if (!stateObj || !Array.isArray(stateObj.items)) return;
+
+    let changed = false;
+    stateObj.items.forEach(item => {
+      if (item.symbol === symbol) {
+        item.mark = liveMarkPx;
+        const dir = item.side === 'long' ? 1 : -1;
+        const rawPnl = (liveMarkPx - Number(item.entry)) * Number(item.qty || 1) * dir;
+        item.upnl = Number(rawPnl.toFixed(2));
+        const initMargin = (Number(item.entry) * Number(item.qty || 1)) / Number(item.lev || 10);
+        item.roi = initMargin > 0 ? Number(((item.upnl / initMargin) * 100).toFixed(1)) : item.roi;
+        changed = true;
+      }
+    });
+
+    if (changed) {
+      const baseTpl = MOCK_ACCOUNT_TEMPLATES[exchange].positions;
+      const totalUpnl = Number(stateObj.items.reduce((s, x) => s + Number(x.upnl || 0), 0).toFixed(2));
+      stateObj.upnl = totalUpnl;
+      stateObj.equity = Number((baseTpl.equity - baseTpl.upnl + totalUpnl).toFixed(2));
+      if (exchange === selectedExchange) {
+        applyLiveTickToDom(stateObj);
+      }
+    }
+  }
+
+  function updateLiveStatusBadge() {
+    const el = document.getElementById('accLiveStreamTag');
+    if (!el) return;
+    if (liveStreamConnected) {
+      el.style.color = '#10b981';
+      el.textContent = '● 实时行情流已同步';
+    } else {
+      el.style.color = '#f59e0b';
+      el.textContent = '● 重连实时行情流...';
+    }
+  }
+
+  function applyLiveTickToDom(posData) {
     const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
     if (tab.category !== '账户状态') return;
-    try {
-      const posData = await fetchLivePositions(selectedExchange);
-      updateAccountPositionsDom(posData);
-    } catch (e) {
-      const timeEl = document.getElementById('accPosUpdatedTime');
-      if (timeEl) timeEl.textContent = `${getNowTime()} (同步异常)`;
-    }
-  }
 
-  function formatSignedU(val) {
-    const num = Number(val || 0);
-    const sign = num > 0 ? '+' : '';
-    return `${sign}${num.toFixed(2)} U`;
-  }
-
-  function formatSignedDollar(val) {
-    const num = Number(val || 0);
-    const absStr = Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return num < 0 ? `-$${absStr}` : (num > 0 ? `+$${absStr}` : `$0.00`);
-  }
-
-  function formatPlainU(val) {
-    return `${Number(val || 0).toFixed(2)} U`;
-  }
-
-  function updateAccountPositionsDom(posData) {
     const eqEl = document.getElementById('accEqVal');
     const avEl = document.getElementById('accAvailVal');
     const upnlEl = document.getElementById('accUpnlVal');
@@ -1707,7 +1901,11 @@
     avEl.textContent = formatPlainU(posData.availMargin);
     upnlEl.textContent = formatSignedU(posData.upnl);
     upnlEl.className = `acc-kpi-val ${posData.upnl >= 0 ? 'text-up' : 'text-down'}`;
-    if (timeEl) timeEl.textContent = `实时: ${posData.updatedAtText || getNowTime()}`;
+    if (timeEl) {
+      const now = new Date();
+      const ms = String(now.getMilliseconds()).padStart(3, '0');
+      timeEl.textContent = `同步: ${now.toTimeString().split(' ')[0]}.${ms}`;
+    }
 
     const items = posData.items || [];
     if (!items.length) {
@@ -1727,7 +1925,7 @@
               <span class="pos-badge ${isLong ? 'pos-long' : 'pos-short'}">${isLong ? '做多' : '做空'} ${escapeHtml(item.lev)}x</span>
             </div>
             <div style="font-size:11px;color:#94a3b8;margin-top:3px;">
-              持仓 ${escapeHtml(item.size)} · 开仓 ${escapeHtml(item.entry)} · 标记 ${escapeHtml(item.mark)} · 距强平 ${escapeHtml(item.liqDist)}
+              持仓 ${escapeHtml(item.size)} · 开仓 ${escapeHtml(item.entry)} · 标记 <strong style="color:#e2e8f0;">${escapeHtml(item.mark)}</strong> · 距强平 ${escapeHtml(item.liqDist)}
             </div>
           </div>
           <div style="text-align:right;">
@@ -1737,6 +1935,99 @@
         </div>
       `;
     }).join('');
+  }
+
+  function formatSignedU(val) {
+    const num = Number(val || 0);
+    const sign = num > 0 ? '+' : '';
+    return `${sign}${num.toFixed(2)} U`;
+  }
+
+  function formatSignedDollar(val) {
+    const num = Number(val || 0);
+    const absStr = Math.abs(num).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return num < 0 ? `-$${absStr}` : (num > 0 ? `+$${absStr}` : `$0.00`);
+  }
+
+  function formatPlainU(val) {
+    return `${Number(val || 0).toFixed(2)} U`;
+  }
+
+  // 渲染专业蜡烛图（OHLC 阳线绿 / 阴线红 + 上下影线）
+  function renderCandlestickSvg(candles, metric) {
+    const w = 620, h = 210, padL = 32, padR = 26, padT = 18, padB = 26;
+    if (!candles || !candles.length) {
+      return `<svg class="fund-chart-svg" viewBox="0 0 ${w} ${h}"></svg>`;
+    }
+
+    const ohlcList = candles.map(c => {
+      const m = c[metric] || c.nv;
+      return {
+        label: c.label,
+        o: Number(m.o),
+        h: Number(m.h),
+        l: Number(m.l),
+        c: Number(m.c),
+        cf: Number(c.cf || 0)
+      };
+    });
+
+    const allHighs = ohlcList.map(x => x.h);
+    const allLows = ohlcList.map(x => x.l);
+    const maxV = Math.max(...allHighs);
+    const minV = Math.min(...allLows);
+    const span = (maxV - minV) || (metric === 'nv' ? 0.05 : 10);
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const toY = (v) => padT + (1 - (v - minV) / span) * plotH;
+
+    // 水平参考网格线（3条）
+    const gridLines = [0, 0.5, 1].map(ratio => {
+      const y = padT + ratio * plotH;
+      const val = maxV - ratio * span;
+      const labelStr = metric === 'nv' ? val.toFixed(3) : (metric === 'roi' ? `${val.toFixed(1)}%` : `${val.toFixed(0)}`);
+      return `
+        <line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#162436" stroke-dasharray="3 3"></line>
+        <text x="${padL - 4}" y="${(y + 3).toFixed(1)}" fill="#64748b" font-size="9" text-anchor="end">${labelStr}</text>
+      `;
+    }).join('');
+
+    const stepX = plotW / ohlcList.length;
+    const candleW = Math.min(Math.max(stepX * 0.46, 8), 26);
+
+    const candlesSvg = ohlcList.map((item, idx) => {
+      const cx = padL + stepX * (idx + 0.5);
+      const isUp = item.c >= item.o;
+      const color = isUp ? '#10b981' : '#ef4444';
+      const yHigh = toY(item.h);
+      const yLow = toY(item.l);
+      const yOpen = toY(item.o);
+      const yClose = toY(item.c);
+      const bodyTop = Math.min(yOpen, yClose);
+      const bodyHeight = Math.max(Math.abs(yClose - yOpen), 2.5);
+      const xLeft = cx - candleW / 2;
+
+      const cfMarker = item.cf !== 0
+        ? `<circle cx="${cx.toFixed(1)}" cy="${(padT - 7).toFixed(1)}" r="3.5" fill="#f59e0b"></circle>`
+        : '';
+
+      return `
+        <g style="cursor:pointer;" onmouseenter="setAccChartHover(${idx})" onclick="setAccChartHover(${idx})">
+          <rect x="${(cx - stepX / 2).toFixed(1)}" y="${padT}" width="${stepX.toFixed(1)}" height="${plotH}" fill="transparent"></rect>
+          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.6"></line>
+          <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1.5"></rect>
+          ${cfMarker}
+          <text x="${cx.toFixed(1)}" y="${(h - 8).toFixed(1)}" fill="#64748b" font-size="9.5" text-anchor="middle">${escapeHtml(item.label)}</text>
+        </g>
+      `;
+    }).join('');
+
+    return `
+      <svg class="fund-chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        ${gridLines}
+        ${candlesSvg}
+      </svg>
+    `;
   }
 
   function renderOkxDailyPnlSection(stats) {
@@ -1751,7 +2042,6 @@
     };
     const daysData = monthRecord.days || {};
     const daysInMonth = new Date(year, month, 0).getDate();
-    // Monday-first offset: 0 (Mon) .. 6 (Sun)
     const firstWeekday = (new Date(year, month - 1, 1).getDay() + 6) % 7;
 
     const todayYear = 2026, todayMonth = 12, todayDay = 4;
@@ -1803,7 +2093,6 @@
         <div class="okx-cal-grid">${cells.join('')}</div>
       `;
     } else {
-      // 柱状图视图
       const entries = [];
       for (let d = 1; d <= daysInMonth; d++) {
         if (Object.prototype.hasOwnProperty.call(daysData, d)) {
@@ -1890,7 +2179,7 @@
               </div>
             </div>
             <div style="text-align:right;flex-shrink:0;">
-              <div class="font-weight:bold ${valCls}" style="font-weight:bold;">${formatSignedU(item.pnl)}</div>
+              <div class="${valCls}" style="font-weight:bold;">${formatSignedU(item.pnl)}</div>
               <div style="font-size:11px;" class="${valCls}">${roiSign}${Number(item.roi).toFixed(1)}%</div>
             </div>
           </div>
@@ -1957,39 +2246,12 @@
     const wr = stats.winRate[accWinrateScope] || stats.winRate.day;
     const plr = stats.plr[accPlrScope] || stats.plr.day;
 
-    const pts = kSeries.points || [];
-    const w = 600, h = 185, padX = 28, padY = 20;
-    const vals = pts.map(p => accChartMetric === 'nv' ? Number(p.nv) : (accChartMetric === 'roi' ? Number(p.roi) : Number(p.pnl || 0)));
-    const minV = Math.min(...vals);
-    const maxV = Math.max(...vals);
-    const span = (maxV - minV) || (accChartMetric === 'nv' ? 0.05 : 10);
-
-    const coords = pts.map((p, idx) => {
-      const rawVal = vals[idx];
-      const x = padX + (idx * (w - padX * 2)) / Math.max(pts.length - 1, 1);
-      const y = padY + (1 - (rawVal - minV) / span) * (h - padY * 2);
-      return { x, y, p, rawVal };
-    });
-
-    const lineColor = accChartMetric === 'pnl' && Number(kSeries.pnlAmount || 0) < 0 ? '#f87171' : '#10b981';
-    const areaColor = accChartMetric === 'pnl' && Number(kSeries.pnlAmount || 0) < 0 ? 'rgba(248, 113, 113, 0.14)' : 'rgba(16, 185, 129, 0.14)';
-
-    const polyPoints = coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' ');
-    const areaPath = coords.length
-      ? `M ${coords[0].x.toFixed(1)},${h - padY} L ${coords.map(c => `${c.x.toFixed(1)},${c.y.toFixed(1)}`).join(' L ')} L ${coords[coords.length - 1].x.toFixed(1)},${h - padY} Z`
-      : '';
-
-    const circlesSvg = coords.map((c, idx) => {
-      const hasCf = Number(c.p.cf || 0) !== 0;
-      const fill = hasCf ? '#f59e0b' : lineColor;
-      const r = hasCf ? 5.5 : 3.5;
-      return `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="${r}" fill="${fill}" style="cursor:pointer;" onmouseenter="setAccChartHover(${idx})" onclick="setAccChartHover(${idx})"></circle>`;
-    }).join('');
-
+    const candles = kSeries.candles || [];
     const roiColor = kSeries.totalRoi >= 0 ? 'text-up' : 'text-down';
     const roiSign = kSeries.totalRoi >= 0 ? '+' : '';
     const pnlAmt = Number(kSeries.pnlAmount || 0);
     const pnlColor = pnlAmt >= 0 ? 'text-up' : 'text-down';
+    const exConfigured = exchangeKeys[selectedExchange]?.status === 'green';
 
     return `
       <div class="acc-panel">
@@ -1998,6 +2260,9 @@
           <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
             <strong style="font-size:15px;color:#f8fafc;">账户总览状态</strong>
             <span style="font-size:12px;color:#34d399;">当前交易所：${escapeHtml(exMeta.name)}</span>
+            <span style="font-size:11px;color:${exConfigured ? '#10b981' : '#94a3b8'};cursor:pointer;" onclick="onSelectSubItem('系统配置', 'API密钥')">
+              ${exConfigured ? '✓ API已接入' : '⚙ 点击配置交易所API'}
+            </span>
           </div>
           <div class="acc-exchange-switch">
             <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
@@ -2005,17 +2270,19 @@
           </div>
         </div>
 
-        <!-- 上半部分：【当前持仓】实时刷新 + 【资金状态】6小时快照 -->
+        <!-- 上半部分：【当前持仓】WebSocket同步实时行情 + 【资金状态】6小时快照 -->
         <div class="acc-grid-main">
-          <!-- 左栏：【当前持仓】实时刷新 -->
+          <!-- 左栏：【当前持仓】实时行情流同步 -->
           <div class="acc-card">
             <div class="acc-card-head">
               <div class="acc-card-title">
                 <span>【当前持仓】</span>
-                <span style="font-size:11px;color:#10b981;font-weight:normal;">● 实时刷新 (3s)</span>
+                <span id="accLiveStreamTag" style="font-size:11px;color:${liveStreamConnected ? '#10b981' : '#f59e0b'};font-weight:normal;">
+                  ${liveStreamConnected ? '● 实时行情流已同步' : '● 连接实时行情流...'}
+                </span>
               </div>
               <div class="acc-meta">
-                <span id="accPosUpdatedTime">实时: ${getNowTime()}</span>
+                <span id="accPosUpdatedTime">同步: ${getNowTime()}</span>
               </div>
             </div>
 
@@ -2035,7 +2302,7 @@
             </div>
 
             <div class="pos-card-list" id="accPositionsList">
-              <div style="font-size:12px;color:#64748b;padding:10px 0;">正在拉取实时仓位...</div>
+              <div style="font-size:12px;color:#64748b;padding:10px 0;">正在同步实时仓位...</div>
             </div>
           </div>
 
@@ -2054,10 +2321,10 @@
               </div>
             </div>
 
-            <!-- 1. 净值 / 收益率 / 收益额 走势图（日 / 周 / 月 / 季度，含出入金修正） -->
+            <!-- 1. 净值 / 收益率 / 收益额 蜡烛图（日 / 周 / 月 / 季度，含出入金修正） -->
             <div class="fund-subbox">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 净值 · 收益率 · 收益额走势（含出入金修正）</span>
+                <span style="font-size:12px;font-weight:bold;color:#e2e8f0;">1. 净值 · 收益率 · 收益额蜡烛图（含出入金修正）</span>
                 <div style="display:flex;gap:6px;flex-wrap:wrap;">
                   <div class="mini-tabs">
                     <button type="button" class="mini-tab-btn ${accChartMetric === 'nv' ? 'active' : ''}" onclick="switchAccChartMetric('nv')">净值</button>
@@ -2092,16 +2359,11 @@
                 </div>
               </div>
 
-              <svg class="fund-chart-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-                <line x1="${padX}" y1="${h - padY}" x2="${w - padX}" y2="${h - padY}" stroke="#1e2d3d" stroke-dasharray="4 4"></line>
-                <path d="${areaPath}" fill="${areaColor}"></path>
-                <polyline fill="none" stroke="${lineColor}" stroke-width="2.5" points="${polyPoints}"></polyline>
-                ${circlesSvg}
-              </svg>
+              ${renderCandlestickSvg(candles, accChartMetric)}
 
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;color:#94a3b8;">
-                <span id="accChartHoverText">${escapeHtml(accChartHoverText || '悬停或点击节点同步查看净值、收益率（含出入金修正）、收益额与出入金变动')}</span>
-                <span>${pts.length ? `${escapeHtml(pts[0].label)} ~ ${escapeHtml(pts[pts.length - 1].label)}` : ''}</span>
+                <span id="accChartHoverText">${escapeHtml(accChartHoverText || '悬停或点击蜡烛查看开/高/低/收与出入金修正详情（顶部橙点为有出入金周期）')}</span>
+                <span>${candles.length ? `${escapeHtml(candles[0].label)} ~ ${escapeHtml(candles[candles.length - 1].label)}` : ''}</span>
               </div>
             </div>
 
@@ -2148,47 +2410,136 @@
     `;
   }
 
+  function renderExchangeApiKeysWorkspace() {
+    const renderExCard = (ex, title, needPassphrase) => {
+      const cfg = exchangeKeys[ex];
+      const editing = exApiEditing[ex];
+      const showPlain = exApiShowPlain[ex];
+      const testing = exApiTesting[ex];
+      const dis = editing ? '' : 'disabled';
+      const lampCls = cfg.status === 'green' ? 'green' : 'yellow';
+
+      return `
+        <div class="ex-api-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d3d;padding-bottom:8px;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <span class="status-lamp ${lampCls}"></span>
+              <strong style="font-size:15px;color:#f8fafc;">${title}</strong>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" onclick="testExchangeApiConnection('${ex}')" ${testing ? 'disabled' : ''}>
+                ${testing ? '检测中...' : '测试连接'}
+              </button>
+              ${
+                editing
+                  ? `<button class="btn btn-primary" onclick="saveAndSyncExchangeApi('${ex}')">保存</button>
+                     <button class="btn" onclick="exApiEditing['${ex}']=false;exchangeKeys=loadExchangeKeys();renderWorkspace();">取消</button>`
+                  : `<button class="btn btn-warn" onclick="exApiEditing['${ex}']=true;renderWorkspace();">编辑</button>`
+              }
+            </div>
+          </div>
+
+          <div style="font-size:12px;color:#94a3b8;line-height:1.5;">
+            请填写只读（Read）API 凭证，保存后将同步至后端并开启实时行情与账户统计拉取。
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">
+              API Key
+              <span style="margin-left:8px;color:#38bdf8;cursor:pointer;" onclick="exApiShowPlain['${ex}']=!exApiShowPlain['${ex}'];renderWorkspace();">${showPlain ? '隐藏' : '显示'}</span>
+            </label>
+            <input class="form-input" type="${showPlain ? 'text' : 'password'}" value="${escapeHtml(cfg.apiKey)}" ${dis} oninput="exchangeKeys['${ex}'].apiKey=this.value">
+          </div>
+
+          <div class="form-group">
+            <label class="form-label">Secret Key</label>
+            <input class="form-input" type="${showPlain ? 'text' : 'password'}" value="${escapeHtml(cfg.apiSecret)}" ${dis} oninput="exchangeKeys['${ex}'].apiSecret=this.value">
+          </div>
+
+          ${
+            needPassphrase
+              ? `<div class="form-group">
+                  <label class="form-label">Passphrase（欧易 API 密码）</label>
+                  <input class="form-input" type="${showPlain ? 'text' : 'password'}" value="${escapeHtml(cfg.passphrase)}" ${dis} oninput="exchangeKeys['${ex}'].passphrase=this.value">
+                </div>`
+              : ''
+          }
+        </div>
+      `;
+    };
+
+    return `
+      <div style="display:flex;flex-direction:column;gap:14px;">
+        <div class="acc-top-bar" style="max-width:1080px;">
+          <div>
+            <strong style="font-size:15px;color:#f8fafc;">交易所 API 密钥接入（币安 & 欧易）</strong>
+            <div style="font-size:12px;color:#94a3b8;margin-top:2px;">配置后“账户状态”将同步读取对应交易所的实时行情、持仓、蜡烛图净值与每日盈亏</div>
+          </div>
+          <button class="btn btn-primary" onclick="onSelectSubItem('账户状态', '总览状态')">返回账户状态</button>
+        </div>
+        <div class="ex-api-grid">
+          ${renderExCard('binance', '币安 (Binance Futures / Spot)', false)}
+          ${renderExCard('okx', '欧易 (OKX 统一账户)', true)}
+        </div>
+      </div>
+    `;
+  }
+
   function switchAccountExchange(ex) {
     selectedExchange = ex;
     accChartHoverText = '';
+    startRealtimeMarketStream();
     syncExchangeStats(ex, false).then(() => {
       renderWorkspace();
-      pollAccountPositionsOnce();
+      applyLiveTickToDom(livePositionsState[selectedExchange]);
     });
     renderWorkspace();
-    pollAccountPositionsOnce();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function switchAccKline(period) {
     accKlinePeriod = period;
     accChartHoverText = '';
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function switchAccChartMetric(metric) {
     accChartMetric = metric;
     accChartHoverText = '';
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function switchAccWinrate(scope) {
     accWinrateScope = scope;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function switchAccPlr(scope) {
     accPlrScope = scope;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function setAccChartHover(idx) {
     const exMeta = MOCK_ACCOUNT_TEMPLATES[selectedExchange] || MOCK_ACCOUNT_TEMPLATES.binance;
     const snap = accountSnapshots[selectedExchange] || { stats: exMeta.stats };
     const series = (snap.stats && snap.stats.kline && snap.stats.kline[accKlinePeriod]) || exMeta.stats.kline.day;
-    const item = series.points && series.points[idx];
+    const item = series.candles && series.candles[idx];
     if (!item) return;
+
+    const nv = item.nv, roi = item.roi, pnl = item.pnl;
     const cfText = Number(item.cf || 0) !== 0 ? ` · 出入金 ${formatSignedU(item.cf)}` : '';
-    accChartHoverText = `${item.label}｜净值 ${Number(item.nv).toFixed(3)}｜收益率 ${item.roi >= 0 ? '+' : ''}${Number(item.roi).toFixed(1)}%｜收益额 ${formatSignedU(item.pnl || 0)}${cfText}`;
+    if (accChartMetric === 'nv') {
+      accChartHoverText = `${item.label}｜净值 开 ${nv.o.toFixed(3)} / 高 ${nv.h.toFixed(3)} / 低 ${nv.l.toFixed(3)} / 收 ${nv.c.toFixed(3)}｜收益率 ${roi.c >= 0 ? '+' : ''}${roi.c.toFixed(1)}%${cfText}`;
+    } else if (accChartMetric === 'roi') {
+      accChartHoverText = `${item.label}｜收益率 开 ${roi.o.toFixed(1)}% / 高 ${roi.h.toFixed(1)}% / 低 ${roi.l.toFixed(1)}% / 收 ${roi.c.toFixed(1)}%｜净值 ${nv.c.toFixed(3)}${cfText}`;
+    } else {
+      accChartHoverText = `${item.label}｜收益额 开 ${formatSignedU(pnl.o)} / 高 ${formatSignedU(pnl.h)} / 低 ${formatSignedU(pnl.l)} / 收 ${formatSignedU(pnl.c)}${cfText}`;
+    }
+
     const el = document.getElementById('accChartHoverText');
     if (el) el.textContent = accChartHoverText;
   }
@@ -2196,11 +2547,13 @@
   function switchCalViewMode(mode) {
     calViewMode = mode;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function selectCalDay(day) {
     calSelectedDay = day;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function openYmPicker() {
@@ -2209,22 +2562,26 @@
     ymPickerMonth = Number(m) || 12;
     ymPickerOpen = true;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function closeYmPicker(event) {
     if (event) event.stopPropagation();
     ymPickerOpen = false;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function selectPickerYear(y) {
     ymPickerYear = y;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function selectPickerMonth(m) {
     ymPickerMonth = m;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function confirmYmPicker() {
@@ -2232,11 +2589,13 @@
     calSelectedDay = 1;
     ymPickerOpen = false;
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   async function manualRefreshAccountStats() {
     await syncExchangeStats(selectedExchange, true);
     renderWorkspace();
+    applyLiveTickToDom(livePositionsState[selectedExchange]);
   }
 
   function loadBackendConfig() {
@@ -2297,6 +2656,7 @@
     };
     saveBackendConfig();
     syncFromBackend(true);
+    startRealtimeMarketStream();
   }
 
   function buildBackendHeaders(includeJson = true) {
@@ -3196,7 +3556,12 @@
 
     if (tab.category === '账户状态') {
       ws.innerHTML = renderAccountStatusWorkspace();
-      pollAccountPositionsOnce();
+      applyLiveTickToDom(livePositionsState[selectedExchange]);
+      return;
+    }
+
+    if (tab.category === '系统配置' && tab.subItem === 'API密钥') {
+      ws.innerHTML = renderExchangeApiKeysWorkspace();
       return;
     }
 
@@ -3512,11 +3877,7 @@
   refreshAllExchangesSixHourCheck(false);
   renderWorkspace();
   syncFromBackend(false);
-
-  // 【当前持仓】每 3 秒实时刷新
-  setInterval(() => {
-    pollAccountPositionsOnce();
-  }, 3000);
+  startRealtimeMarketStream();
 
   // 【资金状态】每 6 小时自动刷新并保存最新数据
   setInterval(() => {
