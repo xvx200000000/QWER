@@ -324,7 +324,7 @@
   }
   .acc-grid-main {
     display: grid;
-    grid-template-columns: 1fr 1.45fr;
+    grid-template-columns: 1fr 1.55fr;
     gap: 12px;
     align-items: start;
   }
@@ -437,7 +437,7 @@
     gap: 2px;
   }
   .mini-tab-btn {
-    padding: 3px 8px;
+    padding: 4px 9px;
     border: none;
     border-radius: 4px;
     background: transparent;
@@ -465,18 +465,19 @@
 
   .okx-kline-wrap {
     position: relative;
-    background-color: #0b131e;
+    background-color: #08101a;
     border: 1px solid #1e2d3d;
     border-radius: 6px;
     overflow: hidden;
     touch-action: none;
     user-select: none;
+    -webkit-user-select: none;
   }
   .okx-kline-toolbar {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    padding: 5px 8px;
+    padding: 6px 8px;
     border-bottom: 1px solid #162334;
     background-color: #0d1724;
     gap: 6px;
@@ -487,17 +488,26 @@
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+    align-items: center;
     font-variant-numeric: tabular-nums;
     color: #cbd5e1;
+    flex: 1;
+    min-width: 0;
+  }
+  .pin-tag {
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: bold;
+    background-color: rgba(245, 158, 11, 0.2);
+    border: 1px solid #f59e0b;
+    color: #fbbf24;
   }
   .fund-chart-svg {
     width: 100%;
-    height: 230px;
+    height: 245px;
     display: block;
-    cursor: grab;
-  }
-  .fund-chart-svg:active {
-    cursor: grabbing;
+    cursor: crosshair;
   }
 
   .fund-bottom-grid {
@@ -514,6 +524,7 @@
   .metric-sub {
     font-size: 11px;
     color: #94a3b8;
+    font-variant-numeric: tabular-nums;
   }
 
   .okx-pnl-card {
@@ -836,7 +847,7 @@
     .agent-layout, .chat-layout { grid-template-columns: 1fr; }
     .acc-kpi-grid { grid-template-columns: repeat(3, 1fr); gap: 6px; }
     .acc-kpi-val { font-size: 12px; }
-    .fund-chart-svg { height: 210px; }
+    .fund-chart-svg { height: 230px; }
   }
 </style>
 </head>
@@ -1043,9 +1054,32 @@
     };
   }
 
-  /* 全零/空实时账户结构，杜绝任何未拉到真实数据时的假盈亏、假净值、假胜率、假盈亏比 */
+  function createEmptyPeriodStats() {
+    return {
+      kline: {
+        day: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
+        week: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
+        month: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
+        quarter: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] }
+      },
+      winRate: {
+        day: { rate: 0, wins: 0, total: 0 },
+        week: { rate: 0, wins: 0, total: 0 },
+        month: { rate: 0, wins: 0, total: 0 },
+        quarter: { rate: 0, wins: 0, total: 0 }
+      },
+      plr: {
+        day: { ratio: 0, avgWin: 0, avgLoss: 0 },
+        week: { ratio: 0, avgWin: 0, avgLoss: 0 },
+        month: { ratio: 0, avgWin: 0, avgLoss: 0 },
+        quarter: { ratio: 0, avgWin: 0, avgLoss: 0 }
+      }
+    };
+  }
+
   function createEmptyAccountState(exchange) {
     const tp = getTodayParts();
+    const emptyP = createEmptyPeriodStats();
     return {
       exchange,
       label: exchange === 'okx' ? '欧易' : '币安',
@@ -1057,24 +1091,9 @@
         items: []
       },
       stats: {
-        kline: {
-          day: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
-          week: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
-          month: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] },
-          quarter: { latestNv: 0, totalRoi: 0, pnlAmount: 0, netCashflow: 0, candles: [] }
-        },
-        winRate: {
-          day: { rate: 0, wins: 0, total: 0 },
-          week: { rate: 0, wins: 0, total: 0 },
-          month: { rate: 0, wins: 0, total: 0 },
-          quarter: { rate: 0, wins: 0, total: 0 }
-        },
-        plr: {
-          day: { ratio: 0, avgWin: 0, avgLoss: 0 },
-          week: { ratio: 0, avgWin: 0, avgLoss: 0 },
-          month: { ratio: 0, avgWin: 0, avgLoss: 0 },
-          quarter: { ratio: 0, avgWin: 0, avgLoss: 0 }
-        },
+        kline: emptyP.kline,
+        winRate: emptyP.winRate,
+        plr: emptyP.plr,
         dailyCalendar: {
           [tp.ym]: { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} }
         },
@@ -1096,15 +1115,32 @@
   let accPlrScope = 'day';
   let syncingAccountStats = false;
 
-  let klineVisibleCount = 7;
+  // K线视图状态：支持左右滑动、捏合/滚轮缩放、滑动跟随、定点锁定
+  let klineVisibleCount = 12;
   let klineStartOffset = null;
-  let klineSelectedIdx = null;
-  let klineDragState = {
-    active: false,
+  let klineHoverIdx = null;      // 鼠标/手指滑动时当前指向的全局蜡烛索引
+  let klinePinnedIdx = null;     // 定点锁定的全局蜡烛索引（null 表示未定点）
+  let klineIsPinMode = false;    // 是否处于定点状态
+
+  const klineSvgMetrics = { w: 640, h: 245, padL: 42, padR: 14, padT: 18, padB: 24 };
+
+  const klineGestureState = {
+    pointerDown: false,
+    pointerId: null,
     startX: 0,
+    startY: 0,
     startOffset: 0,
+    movedDist: 0,
+    hoverIdxAtDown: null,
+    touchDragging: false,
+    touchStartX: 0,
+    touchStartY: 0,
+    touchStartOffset: 0,
+    touchMovedDist: 0,
+    touchCurrentIdx: null,
     pinchStartDist: 0,
-    pinchStartVis: 7
+    pinchStartVis: 12,
+    pinchAnchorRatio: 0.5
   };
 
   const initToday = getTodayParts();
@@ -1130,7 +1166,145 @@
     return `${sign}${abs.toFixed(2)}`;
   }
 
-  /* 将后端返回的真实账户、持仓、历史成交/账单实时归集为账户总览完整结构 */
+  function getPeriodWindowStartMs(periodKey, nowMs = Date.now()) {
+    const d = new Date(nowMs);
+    if (periodKey === 'day') {
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+    }
+    if (periodKey === 'week') {
+      const weekdayMonIdx = (d.getDay() + 6) % 7;
+      return new Date(d.getFullYear(), d.getMonth(), d.getDate() - weekdayMonIdx).getTime();
+    }
+    if (periodKey === 'month') {
+      return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    }
+    const qStartMonth = Math.floor(d.getMonth() / 3) * 3;
+    return new Date(d.getFullYear(), qStartMonth, 1).getTime();
+  }
+
+  function getBucketKeyForPeriod(tsMs, periodKey) {
+    const d = new Date(tsMs);
+    const pad = (n) => String(n).padStart(2, '0');
+    if (periodKey === 'day') {
+      return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    }
+    if (periodKey === 'week') {
+      const dayIdx = (d.getDay() + 6) % 7;
+      const mon = new Date(d.getFullYear(), d.getMonth(), d.getDate() - dayIdx);
+      return `W${pad(mon.getMonth() + 1)}-${pad(mon.getDate())}`;
+    }
+    if (periodKey === 'month') {
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+    }
+    const q = Math.floor(d.getMonth() / 3) + 1;
+    return `${String(d.getFullYear()).slice(-2)}Q${q}`;
+  }
+
+  function computeWindowWrAndPlr(records, startMs) {
+    const scoped = records.filter(r => Number(r.ts || 0) >= startMs);
+    const wins = scoped.filter(r => Number(r.pnl || 0) > 0);
+    const losses = scoped.filter(r => Number(r.pnl || 0) < 0);
+    const total = scoped.length;
+    const rate = total > 0 ? Number(((wins.length / total) * 100).toFixed(1)) : 0;
+    const avgWin = wins.length > 0 ? Number((wins.reduce((s, x) => s + Number(x.pnl), 0) / wins.length).toFixed(2)) : 0;
+    const avgLoss = losses.length > 0 ? Number((Math.abs(losses.reduce((s, x) => s + Number(x.pnl), 0)) / losses.length).toFixed(2)) : 0;
+    const ratio = avgLoss > 0 ? Number((avgWin / avgLoss).toFixed(2)) : 0;
+    return {
+      wr: { rate, wins: wins.length, total },
+      plr: { ratio, avgWin, avgLoss }
+    };
+  }
+
+  function buildPeriodKlineSeries(periodKey, records, equity, upnl, providedSeries) {
+    // 若后端已针对该周期返回了多根有效蜡烛，直接使用
+    if (providedSeries && Array.isArray(providedSeries.candles) && providedSeries.candles.length >= 2) {
+      return providedSeries;
+    }
+
+    const nowMs = Date.now();
+    const startMs = getPeriodWindowStartMs(periodKey, nowMs);
+    const validRecords = records
+      .filter(r => Number(r.ts || 0) > 0)
+      .sort((a, b) => Number(a.ts) - Number(b.ts));
+
+    const scopedRecords = validRecords.filter(r => Number(r.ts) >= startMs);
+    const priorRecords = validRecords.filter(r => Number(r.ts) < startMs);
+    const priorPnl = priorRecords.reduce((s, x) => s + Number(x.pnl || 0), 0);
+    const scopedPnl = scopedRecords.reduce((s, x) => s + Number(x.pnl || 0), 0);
+    const totalAllPnl = validRecords.reduce((s, x) => s + Number(x.pnl || 0), 0);
+    const baseCapital = Math.max(equity - totalAllPnl - upnl, 0);
+
+    // 按桶聚合平仓盈亏
+    const bucketsOrder = [];
+    const bucketPnlMap = new Map();
+    scopedRecords.forEach(r => {
+      const bKey = getBucketKeyForPeriod(Number(r.ts), periodKey);
+      if (!bucketPnlMap.has(bKey)) {
+        bucketPnlMap.set(bKey, 0);
+        bucketsOrder.push(bKey);
+      }
+      bucketPnlMap.set(bKey, Number((bucketPnlMap.get(bKey) + Number(r.pnl || 0)).toFixed(2)));
+    });
+
+    // 若当前周期内没有成交，但账户有权益或未实现盈亏，生成单根当前状态点（或空数组）
+    if (!bucketsOrder.length) {
+      const pnlAmt = Number(upnl.toFixed(2));
+      const latestNv = baseCapital > 1e-6 ? Number((equity / baseCapital).toFixed(3)) : (equity > 0 ? 1.0 : 0);
+      const totalRoi = baseCapital > 1e-6 ? Number((((equity - baseCapital) / baseCapital) * 100).toFixed(1)) : 0;
+      const single = (Math.abs(pnlAmt) > 0 || equity > 0)
+        ? [{
+            label: getBucketKeyForPeriod(nowMs, periodKey),
+            nv: { o: latestNv, h: latestNv, l: latestNv, c: latestNv },
+            roi: { o: totalRoi, h: totalRoi, l: totalRoi, c: totalRoi },
+            pnl: { o: pnlAmt, h: pnlAmt, l: pnlAmt, c: pnlAmt },
+            cf: 0
+          }]
+        : [];
+      return {
+        latestNv,
+        totalRoi,
+        pnlAmount: Number((scopedPnl + upnl).toFixed(2)),
+        netCashflow: 0,
+        candles: single
+      };
+    }
+
+    let cumPnl = priorPnl;
+    const candles = bucketsOrder.map((label, idx) => {
+      const bPnl = bucketPnlMap.get(label) || 0;
+      const openPnl = Number(cumPnl.toFixed(2));
+      const isLast = idx === bucketsOrder.length - 1;
+      const closePnl = Number((cumPnl + bPnl + (isLast ? upnl : 0)).toFixed(2));
+      const highPnl = Math.max(openPnl, closePnl);
+      const lowPnl = Math.min(openPnl, closePnl);
+
+      const calcNv = (p) => baseCapital > 1e-6 ? Number(((baseCapital + p) / baseCapital).toFixed(3)) : (equity > 0 ? 1.0 : 0);
+      const calcRoi = (p) => baseCapital > 1e-6 ? Number(((p / baseCapital) * 100).toFixed(1)) : 0;
+
+      const nvO = calcNv(openPnl), nvC = calcNv(closePnl);
+      const roiO = calcRoi(openPnl), roiC = calcRoi(closePnl);
+
+      cumPnl = Number((cumPnl + bPnl).toFixed(2));
+
+      return {
+        label,
+        nv: { o: nvO, h: Math.max(nvO, nvC), l: Math.min(nvO, nvC), c: nvC },
+        roi: { o: roiO, h: Math.max(roiO, roiC), l: Math.min(roiO, roiC), c: roiC },
+        pnl: { o: openPnl, h: highPnl, l: lowPnl, c: closePnl },
+        cf: 0
+      };
+    });
+
+    const lastC = candles[candles.length - 1];
+    return {
+      latestNv: lastC ? lastC.nv.c : 0,
+      totalRoi: lastC ? lastC.roi.c : 0,
+      pnlAmount: Number((scopedPnl + upnl).toFixed(2)),
+      netCashflow: 0,
+      candles
+    };
+  }
+
   function normalizeRealAccountPayload(exchange, rawData) {
     const base = createEmptyAccountState(exchange);
     const tp = getTodayParts();
@@ -1165,127 +1339,99 @@
       ? Number(realItems.reduce((s, x) => s + Number(x.upnl || 0), 0).toFixed(2))
       : Number(Number(posSrc.upnl ?? rawData.upnl ?? 0).toFixed(2));
 
+    const equity = Number(Number(posSrc.equity ?? posSrc.totalEq ?? rawData.equity ?? 0).toFixed(2));
+    const availMargin = Number(Number(posSrc.availMargin ?? posSrc.availEq ?? rawData.availMargin ?? 0).toFixed(2));
+
     base.positions = {
-      equity: Number(Number(posSrc.equity ?? posSrc.totalEq ?? rawData.equity ?? 0).toFixed(2)),
-      availMargin: Number(Number(posSrc.availMargin ?? posSrc.availEq ?? rawData.availMargin ?? 0).toFixed(2)),
+      equity,
+      availMargin,
       upnl: computedUpnl,
       items: realItems
     };
 
     const statsSrc = rawData.stats || {};
     const fills = Array.isArray(rawData.fills) ? rawData.fills : (Array.isArray(statsSrc.fills) ? statsSrc.fills : []);
+    const winsList = Array.isArray(statsSrc.topWins) ? statsSrc.topWins : [];
+    const lossesList = Array.isArray(statsSrc.topLosses) ? statsSrc.topLosses : [];
 
-    // 若后端直接返回了 stats 对象，优先使用后端实时统计；否则从后端返回的真实 fills 实时计算
-    if (statsSrc.kline || statsSrc.winRate || statsSrc.plr || statsSrc.dailyCalendar) {
-      base.stats = {
-        kline: {
-          day: statsSrc.kline?.day || base.stats.kline.day,
-          week: statsSrc.kline?.week || base.stats.kline.week,
-          month: statsSrc.kline?.month || base.stats.kline.month,
-          quarter: statsSrc.kline?.quarter || base.stats.kline.quarter
-        },
-        winRate: {
-          day: statsSrc.winRate?.day || base.stats.winRate.day,
-          week: statsSrc.winRate?.week || base.stats.winRate.week,
-          month: statsSrc.winRate?.month || base.stats.winRate.month,
-          quarter: statsSrc.winRate?.quarter || base.stats.winRate.quarter
-        },
-        plr: {
-          day: statsSrc.plr?.day || base.stats.plr.day,
-          week: statsSrc.plr?.week || base.stats.plr.week,
-          month: statsSrc.plr?.month || base.stats.plr.month,
-          quarter: statsSrc.plr?.quarter || base.stats.plr.quarter
-        },
-        dailyCalendar: statsSrc.dailyCalendar || base.stats.dailyCalendar,
-        topWins: Array.isArray(statsSrc.topWins) ? statsSrc.topWins : [],
-        topLosses: Array.isArray(statsSrc.topLosses) ? statsSrc.topLosses : []
+    // 收集可用于分周期计算的带时间戳明细
+    let recordsForCalc = fills
+      .map(f => ({
+        symbol: f.symbol || f.instId || '',
+        side: f.side || '',
+        pnl: Number(f.pnl ?? f.realizedPnl ?? 0),
+        roi: Number(f.roi ?? 0),
+        time: f.time || '',
+        ts: Number(f.ts || 0)
+      }))
+      .filter(x => !Number.isNaN(x.pnl) && Math.abs(x.pnl) > 0);
+
+    // 若后端没直接传 fills，尝试从 topWins / topLosses 还原
+    if (!recordsForCalc.length && (winsList.length || lossesList.length)) {
+      const nowYear = tp.year;
+      const parseApproxTs = (tStr) => {
+        if (!tStr) return Date.now();
+        const m = String(tStr).match(/^(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/);
+        if (!m) return Date.now();
+        return new Date(nowYear, Number(m[1]) - 1, Number(m[2]), Number(m[3] || 12), Number(m[4] || 0)).getTime();
       };
-    } else if (fills.length > 0) {
-      // 基于真实已实现盈亏记录动态计算胜率、盈亏比、每日盈亏日历与 Top10 排行
-      const closedPnlList = fills
-        .map(f => ({
-          symbol: f.symbol || f.instId || '',
-          side: f.side || '',
-          pnl: Number(f.pnl ?? f.realizedPnl ?? 0),
-          roi: Number(f.roi ?? 0),
-          time: f.time || '',
-          ts: Number(f.ts || 0)
-        }))
-        .filter(x => !Number.isNaN(x.pnl) && Math.abs(x.pnl) > 0);
+      recordsForCalc = [...winsList, ...lossesList].map(item => ({
+        symbol: item.symbol || '',
+        side: item.side || '',
+        pnl: Number(item.pnl || 0),
+        roi: Number(item.roi || 0),
+        time: item.time || '',
+        ts: Number(item.ts || parseApproxTs(item.time))
+      }));
+    }
 
-      const winsArr = closedPnlList.filter(x => x.pnl > 0);
-      const lossesArr = closedPnlList.filter(x => x.pnl < 0);
-      const totalClosed = closedPnlList.length;
-      const winRateVal = totalClosed > 0 ? Number(((winsArr.length / totalClosed) * 100).toFixed(1)) : 0;
-      const avgWin = winsArr.length > 0 ? Number((winsArr.reduce((s, x) => s + x.pnl, 0) / winsArr.length).toFixed(2)) : 0;
-      const avgLossAbs = lossesArr.length > 0 ? Number((Math.abs(lossesArr.reduce((s, x) => s + x.pnl, 0)) / lossesArr.length).toFixed(2)) : 0;
-      const plrRatio = avgLossAbs > 0 ? Number((avgWin / avgLossAbs).toFixed(2)) : 0;
-      const netRealized = Number(closedPnlList.reduce((s, x) => s + x.pnl, 0).toFixed(2));
-      const eq = base.positions.equity;
-      const initEst = eq - netRealized;
-      const totalRoi = initEst > 0 ? Number(((netRealized / initEst) * 100).toFixed(1)) : 0;
-      const latestNv = initEst > 0 ? Number((eq / initEst).toFixed(3)) : (eq > 0 ? 1.0 : 0);
+    const nowMs = Date.now();
+    const periods = ['day', 'week', 'month', 'quarter'];
+    const klineOut = {};
+    const wrOut = {};
+    const plrOut = {};
 
-      const dayMap = {};
-      closedPnlList.forEach(item => {
+    periods.forEach(pKey => {
+      const startMs = getPeriodWindowStartMs(pKey, nowMs);
+      const { wr, plr } = computeWindowWrAndPlr(recordsForCalc, startMs);
+      const backendWr = statsSrc.winRate && statsSrc.winRate[pKey];
+      const backendPlr = statsSrc.plr && statsSrc.plr[pKey];
+      // 若后端按周期给出了不同数值且有真实明细，优先用计算值或后端周期值
+      wrOut[pKey] = recordsForCalc.length ? wr : (backendWr || wr);
+      plrOut[pKey] = recordsForCalc.length ? plr : (backendPlr || plr);
+      klineOut[pKey] = buildPeriodKlineSeries(pKey, recordsForCalc, equity, computedUpnl, statsSrc.kline && statsSrc.kline[pKey]);
+    });
+
+    // 日历映射
+    let calMap = statsSrc.dailyCalendar;
+    if (!calMap || typeof calMap !== 'object' || !Object.keys(calMap).length) {
+      calMap = { [tp.ym]: { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} } };
+      recordsForCalc.forEach(item => {
         if (!item.ts) return;
         const dt = new Date(item.ts);
         const ym = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
         const dNum = dt.getDate();
-        if (!dayMap[ym]) dayMap[ym] = { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} };
-        dayMap[ym].days[dNum] = Number(((dayMap[ym].days[dNum] || 0) + item.pnl).toFixed(2));
-        dayMap[ym].periodPnl = Number((dayMap[ym].periodPnl + item.pnl).toFixed(2));
+        if (!calMap[ym]) calMap[ym] = { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} };
+        calMap[ym].days[dNum] = Number(((calMap[ym].days[dNum] || 0) + item.pnl).toFixed(2));
+        calMap[ym].periodPnl = Number((calMap[ym].periodPnl + item.pnl).toFixed(2));
       });
-      if (!dayMap[tp.ym]) {
-        dayMap[tp.ym] = { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} };
-      }
-
-      const singleCandle = {
-        label: tp.ymdSlash.slice(5).replace('/', '-'),
-        nv: { o: latestNv, h: latestNv, l: latestNv, c: latestNv },
-        roi: { o: totalRoi, h: totalRoi, l: totalRoi, c: totalRoi },
-        pnl: { o: netRealized, h: netRealized, l: netRealized, c: netRealized },
-        cf: 0
-      };
-      const kEntry = {
-        latestNv,
-        totalRoi,
-        pnlAmount: netRealized,
-        netCashflow: 0,
-        candles: closedPnlList.length ? [singleCandle] : []
-      };
-
-      base.stats = {
-        kline: { day: kEntry, week: kEntry, month: kEntry, quarter: kEntry },
-        winRate: {
-          day: { rate: winRateVal, wins: winsArr.length, total: totalClosed },
-          week: { rate: winRateVal, wins: winsArr.length, total: totalClosed },
-          month: { rate: winRateVal, wins: winsArr.length, total: totalClosed },
-          quarter: { rate: winRateVal, wins: winsArr.length, total: totalClosed }
-        },
-        plr: {
-          day: { ratio: plrRatio, avgWin, avgLoss: avgLossAbs },
-          week: { ratio: plrRatio, avgWin, avgLoss: avgLossAbs },
-          month: { ratio: plrRatio, avgWin, avgLoss: avgLossAbs },
-          quarter: { ratio: plrRatio, avgWin, avgLoss: avgLossAbs }
-        },
-        dailyCalendar: dayMap,
-        topWins: [...winsArr].sort((a, b) => b.pnl - a.pnl).slice(0, 10),
-        topLosses: [...lossesArr].sort((a, b) => a.pnl - b.pnl).slice(0, 10)
-      };
-    } else {
-      // 即使没有历史成交，账户权益与未实现盈亏也如实显示，不伪造盈利
-      const eq = base.positions.equity;
-      const upnl = base.positions.upnl;
-      const kEmpty = {
-        latestNv: eq > 0 ? 1.0 : 0,
-        totalRoi: 0,
-        pnlAmount: upnl,
-        netCashflow: 0,
-        candles: []
-      };
-      base.stats.kline = { day: kEmpty, week: kEmpty, month: kEmpty, quarter: kEmpty };
     }
+
+    const sortedWins = winsList.length
+      ? winsList
+      : [...recordsForCalc.filter(x => x.pnl > 0)].sort((a, b) => b.pnl - a.pnl).slice(0, 10);
+    const sortedLosses = lossesList.length
+      ? lossesList
+      : [...recordsForCalc.filter(x => x.pnl < 0)].sort((a, b) => a.pnl - b.pnl).slice(0, 10);
+
+    base.stats = {
+      kline: klineOut,
+      winRate: wrOut,
+      plr: plrOut,
+      dailyCalendar: calMap,
+      topWins: sortedWins,
+      topLosses: sortedLosses
+    };
 
     base.updatedAtText = rawData.updatedAtText || formatDateTime(Date.now());
     return base;
@@ -1315,11 +1461,15 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.ok !== false) {
         liveAccountByExchange[exchange] = normalizeRealAccountPayload(exchange, data);
+        klineStartOffset = null;
+        klineHoverIdx = null;
+        klinePinnedIdx = null;
+        klineIsPinMode = false;
       } else {
         liveAccountByExchange[exchange] = createEmptyAccountState(exchange);
       }
     } catch (e) {
-      // 请求失败时保留上次成功结果或空状态
+      // 保留已有状态
     } finally {
       syncingAccountStats = false;
       if (exchange === selectedExchange) {
@@ -1337,58 +1487,111 @@
 
   function getVisibleCandleSlice(allCandles) {
     const total = allCandles.length;
-    if (!total) return { slice: [], start: 0, end: 0 };
-    const vis = Math.min(Math.max(klineVisibleCount, 4), total);
+    if (!total) return { slice: [], start: 0, end: 0, total: 0 };
+    const vis = Math.min(Math.max(Math.round(klineVisibleCount), 2), total);
     const maxStart = Math.max(total - vis, 0);
-    const start = klineStartOffset === null ? maxStart : Math.min(Math.max(klineStartOffset, 0), maxStart);
+    const start = klineStartOffset === null ? maxStart : Math.min(Math.max(Math.round(klineStartOffset), 0), maxStart);
     const end = Math.min(start + vis, total);
-    return { slice: allCandles.slice(start, end), start, end };
+    return { slice: allCandles.slice(start, end), start, end, total };
   }
 
-  function setKlineVisibleCount(nextVis) {
-    const total = getCurrentCandles().length || 4;
-    const clamped = Math.min(Math.max(Math.round(nextVis), 4), Math.max(total, 4));
-    if (clamped === klineVisibleCount) return;
+  function getActiveInspectIdx(candles, start, sliceLen) {
+    if (!candles.length || !sliceLen) return -1;
+    // 定点优先；其次滑动/悬停；最后默认最新一根
+    if (klineIsPinMode && klinePinnedIdx !== null && klinePinnedIdx >= 0 && klinePinnedIdx < candles.length) {
+      return klinePinnedIdx;
+    }
+    if (klineHoverIdx !== null && klineHoverIdx >= start && klineHoverIdx < start + sliceLen) {
+      return klineHoverIdx;
+    }
+    return Math.min(start + sliceLen - 1, candles.length - 1);
+  }
+
+  function setKlineVisibleCount(nextVis, anchorRatio = 0.85) {
+    const total = getCurrentCandles().length;
+    if (!total) return;
+    const minVis = Math.min(2, total);
+    const clamped = Math.min(Math.max(Math.round(nextVis), minVis), total);
+    if (clamped === klineVisibleCount && klineStartOffset !== null) return;
+
+    const oldVis = Math.min(Math.max(Math.round(klineVisibleCount), minVis), total);
+    const maxOldStart = Math.max(total - oldVis, 0);
+    const oldStart = klineStartOffset === null ? maxOldStart : Math.min(Math.max(Math.round(klineStartOffset), 0), maxOldStart);
+
+    const anchorGlobal = oldStart + anchorRatio * oldVis;
+    const maxNewStart = Math.max(total - clamped, 0);
+    const nextStart = Math.min(Math.max(Math.round(anchorGlobal - anchorRatio * clamped), 0), maxNewStart);
+
     klineVisibleCount = clamped;
-    const maxStart = Math.max(total - klineVisibleCount, 0);
-    if (klineStartOffset !== null) {
-      klineStartOffset = Math.min(Math.max(klineStartOffset, 0), maxStart);
+    klineStartOffset = nextStart;
+    rerenderKlineChartOnly();
+  }
+
+  function clientXToGlobalCandleIdx(clientX, boxEl, start, sliceLen) {
+    if (!boxEl || sliceLen <= 0) return -1;
+    const rect = boxEl.getBoundingClientRect();
+    const scaleX = klineSvgMetrics.w / Math.max(rect.width, 1);
+    const svgX = (clientX - rect.left) * scaleX;
+    const plotW = klineSvgMetrics.w - klineSvgMetrics.padL - klineSvgMetrics.padR;
+    const relX = Math.min(Math.max(svgX - klineSvgMetrics.padL, 0), plotW - 0.001);
+    const stepX = plotW / sliceLen;
+    const localIdx = Math.min(Math.max(Math.floor(relX / stepX), 0), sliceLen - 1);
+    return start + localIdx;
+  }
+
+  function togglePinCandle(globalIdx) {
+    if (globalIdx < 0) return;
+    if (klineIsPinMode && klinePinnedIdx === globalIdx) {
+      klineIsPinMode = false;
+      klinePinnedIdx = null;
+    } else {
+      klineIsPinMode = true;
+      klinePinnedIdx = globalIdx;
+      klineHoverIdx = globalIdx;
     }
     rerenderKlineChartOnly();
   }
 
-  function selectKlineCandle(globalIdx) {
-    klineSelectedIdx = globalIdx;
+  function clearPinCandle() {
+    klineIsPinMode = false;
+    klinePinnedIdx = null;
     rerenderKlineChartOnly();
   }
 
   function formatOhlcSummary(candle, metric) {
-    if (!candle) return '暂无 K 线数据';
+    if (!candle) return '暂无 K 线数据（支持滑动平移 · 捏合/滚轮缩放 · 点选定点）';
     const m = candle[metric] || candle.nv;
     const fmt = (v) => metric === 'nv' ? Number(v).toFixed(3) : (metric === 'roi' ? `${Number(v).toFixed(1)}%` : formatSignedU(v));
-    const cfStr = Number(candle.cf || 0) !== 0 ? ` · 出入金 ${formatSignedU(candle.cf)}` : '';
-    return `<span style="color:#38bdf8;font-weight:bold;">${escapeHtml(candle.label)}</span> 开 <strong>${fmt(m.o)}</strong> 高 <strong class="text-up">${fmt(m.h)}</strong> 低 <strong class="text-down">${fmt(m.l)}</strong> 收 <strong>${fmt(m.c)}</strong>${cfStr}`;
+    const pinBadge = klineIsPinMode ? `<span class="pin-tag">已定点</span>` : '';
+    const unpinBtn = klineIsPinMode
+      ? `<button type="button" class="btn" style="padding:1px 6px;font-size:10px;" onclick="clearPinCandle()">取消定点</button>`
+      : '';
+    return `
+      ${pinBadge}
+      <span style="color:#38bdf8;font-weight:bold;">${escapeHtml(candle.label)}</span>
+      <span>开 <strong>${fmt(m.o)}</strong></span>
+      <span>高 <strong class="text-up">${fmt(m.h)}</strong></span>
+      <span>低 <strong class="text-down">${fmt(m.l)}</strong></span>
+      <span>收 <strong>${fmt(m.c)}</strong></span>
+      ${unpinBtn}
+    `;
   }
 
   function rerenderKlineChartOnly() {
-    const wrap = document.getElementById('okxKlineBox');
-    if (!wrap) return;
     const candles = getCurrentCandles();
     const { slice, start } = getVisibleCandleSlice(candles);
-    const activeGlobalIdx = klineSelectedIdx !== null && klineSelectedIdx >= start && klineSelectedIdx < start + slice.length
-      ? klineSelectedIdx
-      : (start + slice.length - 1);
-    const activeCandle = candles[activeGlobalIdx] || slice[slice.length - 1];
+    const activeIdx = getActiveInspectIdx(candles, start, slice.length);
+    const activeCandle = activeIdx >= 0 ? candles[activeIdx] : null;
 
     const stripEl = document.getElementById('okxOhlcStrip');
     if (stripEl) stripEl.innerHTML = formatOhlcSummary(activeCandle, accChartMetric);
 
     const svgEl = document.getElementById('okxCandleSvg');
-    if (svgEl) svgEl.outerHTML = renderCandlestickSvgHtml(slice, start, activeGlobalIdx, accChartMetric);
+    if (svgEl) svgEl.outerHTML = renderCandlestickSvgHtml(slice, start, activeIdx, klineIsPinMode ? klinePinnedIdx : -1, accChartMetric);
   }
 
-  function renderCandlestickSvgHtml(slice, startOffset, activeGlobalIdx, metric) {
-    const w = 640, h = 230, padL = 38, padR = 14, padT = 16, padB = 24;
+  function renderCandlestickSvgHtml(slice, startOffset, activeGlobalIdx, pinnedGlobalIdx, metric) {
+    const { w, h, padL, padR, padT, padB } = klineSvgMetrics;
     if (!slice || !slice.length) {
       return `<svg id="okxCandleSvg" class="fund-chart-svg" viewBox="0 0 ${w} ${h}"></svg>`;
     }
@@ -1401,22 +1604,25 @@
         o: Number(m.o),
         h: Number(m.h),
         l: Number(m.l),
-        c: Number(m.c),
-        cf: Number(c.cf || 0)
+        c: Number(m.c)
       };
     });
 
     const maxV = Math.max(...ohlcList.map(x => x.h));
     const minV = Math.min(...ohlcList.map(x => x.l));
-    const span = (maxV - minV) || (metric === 'nv' ? 0.05 : 10);
+    const rawSpan = maxV - minV;
+    const span = rawSpan > 1e-9 ? rawSpan : (metric === 'nv' ? 0.02 : (metric === 'roi' ? 2 : 10));
+    const paddedMin = minV - span * 0.08;
+    const paddedSpan = span * 1.16;
+
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
-    const toY = (v) => padT + (1 - (v - minV) / span) * plotH;
+    const toY = (v) => padT + (1 - (v - paddedMin) / paddedSpan) * plotH;
 
     const gridLines = [0, 0.25, 0.5, 0.75, 1].map(ratio => {
       const y = padT + ratio * plotH;
-      const val = maxV - ratio * span;
-      const labelStr = metric === 'nv' ? val.toFixed(3) : (metric === 'roi' ? `${val.toFixed(1)}%` : `${val.toFixed(0)}`);
+      const val = paddedMin + (1 - ratio) * paddedSpan;
+      const labelStr = metric === 'nv' ? val.toFixed(3) : (metric === 'roi' ? `${val.toFixed(1)}%` : `${val.toFixed(1)}`);
       return `
         <line x1="${padL}" y1="${y.toFixed(1)}" x2="${w - padR}" y2="${y.toFixed(1)}" stroke="#162436" stroke-dasharray="3 3"></line>
         <text x="${padL - 5}" y="${(y + 3).toFixed(1)}" fill="#64748b" font-size="9" text-anchor="end">${labelStr}</text>
@@ -1424,8 +1630,8 @@
     }).join('');
 
     const stepX = plotW / ohlcList.length;
-    const candleW = Math.min(Math.max(stepX * 0.54, 4), 28);
-    const showEveryLabel = ohlcList.length > 14 ? Math.ceil(ohlcList.length / 8) : 1;
+    const candleW = Math.min(Math.max(stepX * 0.56, 4), 32);
+    const showEveryLabel = ohlcList.length > 10 ? Math.ceil(ohlcList.length / 6) : 1;
     let crosshairSvg = '';
 
     const candlesSvg = ohlcList.map((item, idx) => {
@@ -1437,31 +1643,33 @@
       const yOpen = toY(item.o);
       const yClose = toY(item.c);
       const bodyTop = Math.min(yOpen, yClose);
-      const bodyHeight = Math.max(Math.abs(yClose - yOpen), 2.5);
+      const bodyHeight = Math.max(Math.abs(yClose - yOpen), 3);
       const xLeft = cx - candleW / 2;
+      const isPinned = item.globalIdx === pinnedGlobalIdx;
+      const isActive = item.globalIdx === activeGlobalIdx;
 
-      if (item.globalIdx === activeGlobalIdx) {
-        crosshairSvg = `
-          <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${h - padB}" stroke="#38bdf8" stroke-width="1" stroke-dasharray="2 2" opacity="0.65"></line>
-          <line x1="${padL}" y1="${yClose.toFixed(1)}" x2="${w - padR}" y2="${yClose.toFixed(1)}" stroke="#38bdf8" stroke-width="1" stroke-dasharray="2 2" opacity="0.5"></line>
+      if (isActive || isPinned) {
+        const lineColor = isPinned ? '#f59e0b' : '#38bdf8';
+        crosshairSvg += `
+          <line x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${h - padB}" stroke="${lineColor}" stroke-width="${isPinned ? '1.4' : '1'}" stroke-dasharray="${isPinned ? 'none' : '2 2'}" opacity="0.85"></line>
+          <line x1="${padL}" y1="${yClose.toFixed(1)}" x2="${w - padR}" y2="${yClose.toFixed(1)}" stroke="${lineColor}" stroke-width="1" stroke-dasharray="2 2" opacity="0.55"></line>
         `;
       }
 
-      const cfMarker = item.cf !== 0
-        ? `<circle cx="${cx.toFixed(1)}" cy="${(padT - 7).toFixed(1)}" r="3.2" fill="#f59e0b"></circle>`
+      const pinRing = isPinned
+        ? `<rect x="${(xLeft - 2).toFixed(1)}" y="${(bodyTop - 2).toFixed(1)}" width="${(candleW + 4).toFixed(1)}" height="${(bodyHeight + 4).toFixed(1)}" fill="none" stroke="#f59e0b" stroke-width="1.4" rx="2"></rect>`
         : '';
 
-      const shouldShowLabel = (idx % showEveryLabel === 0) || (idx === ohlcList.length - 1) || (item.globalIdx === activeGlobalIdx);
+      const shouldShowLabel = (idx % showEveryLabel === 0) || (idx === ohlcList.length - 1) || isActive || isPinned;
       const labelText = shouldShowLabel
-        ? `<text x="${cx.toFixed(1)}" y="${(h - 7).toFixed(1)}" fill="${item.globalIdx === activeGlobalIdx ? '#e2e8f0' : '#64748b'}" font-size="9" font-weight="${item.globalIdx === activeGlobalIdx ? 'bold' : 'normal'}" text-anchor="middle">${escapeHtml(item.label)}</text>`
+        ? `<text x="${cx.toFixed(1)}" y="${(h - 7).toFixed(1)}" fill="${isPinned ? '#fbbf24' : (isActive ? '#e2e8f0' : '#64748b')}" font-size="9" font-weight="${(isActive || isPinned) ? 'bold' : 'normal'}" text-anchor="middle">${escapeHtml(item.label)}</text>`
         : '';
 
       return `
-        <g onclick="selectKlineCandle(${item.globalIdx})">
-          <rect x="${(cx - stepX / 2).toFixed(1)}" y="${padT}" width="${stepX.toFixed(1)}" height="${plotH}" fill="transparent"></rect>
-          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.5"></line>
+        <g>
+          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.6"></line>
           <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1.2"></rect>
-          ${cfMarker}
+          ${pinRing}
           ${labelText}
         </g>
       `;
@@ -1480,86 +1688,181 @@
     const box = document.getElementById('okxKlineBox');
     if (!box) return;
 
+    // 1. 电脑端滚轮缩放
     box.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const total = getCurrentCandles().length || 4;
-      const step = Math.max(2, Math.round(total * 0.18));
-      setKlineVisibleCount(klineVisibleCount + (e.deltaY > 0 ? step : -step));
+      const total = getCurrentCandles().length;
+      if (!total) return;
+      const rect = box.getBoundingClientRect();
+      const ratio = Math.min(Math.max((e.clientX - rect.left) / Math.max(rect.width, 1), 0), 1);
+      const step = Math.max(2, Math.round(klineVisibleCount * 0.25));
+      setKlineVisibleCount(klineVisibleCount + (e.deltaY > 0 ? step : -step), ratio);
     }, { passive: false });
 
-    box.addEventListener('pointerdown', (e) => {
-      if (e.pointerType === 'touch') return;
-      const total = getCurrentCandles().length || 4;
-      const vis = Math.min(Math.max(klineVisibleCount, 4), total);
-      const maxStart = Math.max(total - vis, 0);
+    // 2. 电脑端鼠标悬停滑动显示准星与数据
+    box.addEventListener('mousemove', (e) => {
+      if (klineGestureState.pointerDown || klineGestureState.touchDragging) return;
+      const candles = getCurrentCandles();
+      const { slice, start } = getVisibleCandleSlice(candles);
+      if (!slice.length) return;
+      const gIdx = clientXToGlobalCandleIdx(e.clientX, box, start, slice.length);
+      if (gIdx >= 0 && gIdx !== klineHoverIdx) {
+        klineHoverIdx = gIdx;
+        rerenderKlineChartOnly();
+      }
+    });
+
+    box.addEventListener('mouseleave', () => {
+      if (!klineGestureState.pointerDown && klineHoverIdx !== null) {
+        klineHoverIdx = null;
+        rerenderKlineChartOnly();
+      }
+    });
+
+    // 3. 鼠标按下拖动左右平移，单击定点某根 K 线
+    box.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
+      const candles = getCurrentCandles();
+      const { slice, start } = getVisibleCandleSlice(candles);
+      if (!slice.length) return;
+      const maxStart = Math.max(candles.length - slice.length, 0);
       const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
-      klineDragState.active = true;
-      klineDragState.startX = e.clientX;
-      klineDragState.startOffset = curStart;
-      box.setPointerCapture(e.pointerId);
+
+      klineGestureState.pointerDown = true;
+      klineGestureState.startX = e.clientX;
+      klineGestureState.startY = e.clientY;
+      klineGestureState.startOffset = curStart;
+      klineGestureState.movedDist = 0;
+      klineGestureState.hoverIdxAtDown = clientXToGlobalCandleIdx(e.clientX, box, start, slice.length);
     });
 
-    box.addEventListener('pointermove', (e) => {
-      if (!klineDragState.active || e.pointerType === 'touch') return;
-      const dx = e.clientX - klineDragState.startX;
-      const total = getCurrentCandles().length || 4;
-      const vis = Math.min(Math.max(klineVisibleCount, 4), total);
-      const maxStart = Math.max(total - vis, 0);
-      const pxPerCandle = Math.max((box.clientWidth || 320) / vis, 12);
-      const shift = -Math.round(dx / pxPerCandle);
-      klineStartOffset = Math.min(Math.max(klineDragState.startOffset + shift, 0), maxStart);
-      rerenderKlineChartOnly();
-    });
+    window.addEventListener('mousemove', onWindowMouseMoveForKline);
+    window.addEventListener('mouseup', onWindowMouseUpForKline);
 
-    box.addEventListener('pointerup', (e) => {
-      if (!klineDragState.active || e.pointerType === 'touch') return;
-      klineDragState.active = false;
-      try { box.releasePointerCapture(e.pointerId); } catch (err) {}
-    });
-
+    // 4. 手机端触摸手势：单指滑动平移+实时显示数据，双指捏合缩放
     box.addEventListener('touchstart', (e) => {
-      const total = getCurrentCandles().length || 4;
-      const vis = Math.min(Math.max(klineVisibleCount, 4), total);
-      const maxStart = Math.max(total - vis, 0);
+      const candles = getCurrentCandles();
+      const { slice, start } = getVisibleCandleSlice(candles);
+      if (!slice.length) return;
+      const maxStart = Math.max(candles.length - slice.length, 0);
       const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
 
       if (e.touches.length === 1) {
-        klineDragState.active = true;
-        klineDragState.startX = e.touches[0].clientX;
-        klineDragState.startOffset = curStart;
-        klineDragState.pinchStartDist = 0;
+        const t = e.touches[0];
+        const gIdx = clientXToGlobalCandleIdx(t.clientX, box, start, slice.length);
+        klineGestureState.touchDragging = true;
+        klineGestureState.touchStartX = t.clientX;
+        klineGestureState.touchStartY = t.clientY;
+        klineGestureState.touchStartOffset = curStart;
+        klineGestureState.touchMovedDist = 0;
+        klineGestureState.touchCurrentIdx = gIdx;
+        klineGestureState.pinchStartDist = 0;
+        if (gIdx >= 0) {
+          klineHoverIdx = gIdx;
+          rerenderKlineChartOnly();
+        }
       } else if (e.touches.length === 2) {
-        klineDragState.active = false;
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        klineDragState.pinchStartDist = Math.max(Math.hypot(dx, dy), 20);
-        klineDragState.pinchStartVis = vis;
+        klineGestureState.touchDragging = false;
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const rect = box.getBoundingClientRect();
+        klineGestureState.pinchStartDist = Math.max(dist, 16);
+        klineGestureState.pinchStartVis = slice.length;
+        klineGestureState.pinchAnchorRatio = Math.min(Math.max((midX - rect.left) / Math.max(rect.width, 1), 0), 1);
       }
     }, { passive: true });
 
     box.addEventListener('touchmove', (e) => {
-      const total = getCurrentCandles().length || 4;
-      if (e.touches.length === 1 && klineDragState.active) {
-        const dx = e.touches[0].clientX - klineDragState.startX;
-        const vis = Math.min(Math.max(klineVisibleCount, 4), total);
-        const maxStart = Math.max(total - vis, 0);
-        const pxPerCandle = Math.max((box.clientWidth || 320) / vis, 12);
+      const candles = getCurrentCandles();
+      const { slice, start } = getVisibleCandleSlice(candles);
+      if (!slice.length) return;
+
+      if (e.touches.length === 1 && klineGestureState.touchDragging) {
+        const t = e.touches[0];
+        const dx = t.clientX - klineGestureState.touchStartX;
+        const dy = t.clientY - klineGestureState.touchStartY;
+        klineGestureState.touchMovedDist = Math.max(klineGestureState.touchMovedDist, Math.hypot(dx, dy));
+
+        const maxStart = Math.max(candles.length - slice.length, 0);
+        const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 8);
         const shift = -Math.round(dx / pxPerCandle);
-        klineStartOffset = Math.min(Math.max(klineDragState.startOffset + shift, 0), maxStart);
-        rerenderKlineChartOnly();
-      } else if (e.touches.length === 2 && klineDragState.pinchStartDist > 0) {
-        const dx = e.touches[0].clientX - e.touches[1].clientX;
-        const dy = e.touches[0].clientY - e.touches[1].clientY;
-        const dist = Math.max(Math.hypot(dx, dy), 20);
-        const scale = klineDragState.pinchStartDist / dist;
-        setKlineVisibleCount(klineDragState.pinchStartVis * scale);
+        const nextStart = Math.min(Math.max(klineGestureState.touchStartOffset + shift, 0), maxStart);
+        const offsetChanged = nextStart !== klineStartOffset;
+        klineStartOffset = nextStart;
+
+        // 实时显示当前手指所在位置对应的 K 线数据
+        const updatedSlice = getVisibleCandleSlice(candles);
+        const gIdx = clientXToGlobalCandleIdx(t.clientX, box, updatedSlice.start, updatedSlice.slice.length);
+        klineGestureState.touchCurrentIdx = gIdx;
+        if (gIdx >= 0) klineHoverIdx = gIdx;
+
+        if (offsetChanged || gIdx >= 0) {
+          rerenderKlineChartOnly();
+        }
+        if (Math.abs(dx) > Math.abs(dy) && e.cancelable) {
+          e.preventDefault();
+        }
+      } else if (e.touches.length === 2 && klineGestureState.pinchStartDist > 0) {
+        if (e.cancelable) e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const dist = Math.max(Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY), 16);
+        const scale = klineGestureState.pinchStartDist / dist;
+        setKlineVisibleCount(klineGestureState.pinchStartVis * scale, klineGestureState.pinchAnchorRatio);
       }
-    }, { passive: true });
+    }, { passive: false });
 
     box.addEventListener('touchend', (e) => {
-      if (e.touches.length < 2) klineDragState.pinchStartDist = 0;
-      if (e.touches.length === 0) klineDragState.active = false;
+      if (e.touches.length < 2) {
+        klineGestureState.pinchStartDist = 0;
+      }
+      if (e.touches.length === 0) {
+        // 轻触未明显滑动则切换“定点”当前 K 线
+        if (klineGestureState.touchDragging && klineGestureState.touchMovedDist < 8 && klineGestureState.touchCurrentIdx >= 0) {
+          togglePinCandle(klineGestureState.touchCurrentIdx);
+        }
+        klineGestureState.touchDragging = false;
+        klineGestureState.touchCurrentIdx = null;
+      }
     }, { passive: true });
+  }
+
+  function onWindowMouseMoveForKline(e) {
+    if (!klineGestureState.pointerDown) return;
+    const box = document.getElementById('okxKlineBox');
+    if (!box) return;
+    const candles = getCurrentCandles();
+    const { slice } = getVisibleCandleSlice(candles);
+    if (!slice.length) return;
+
+    const dx = e.clientX - klineGestureState.startX;
+    const dy = e.clientY - klineGestureState.startY;
+    klineGestureState.movedDist = Math.max(klineGestureState.movedDist, Math.hypot(dx, dy));
+
+    if (klineGestureState.movedDist > 4) {
+      const maxStart = Math.max(candles.length - slice.length, 0);
+      const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 8);
+      const shift = -Math.round(dx / pxPerCandle);
+      klineStartOffset = Math.min(Math.max(klineGestureState.startOffset + shift, 0), maxStart);
+    }
+
+    const updated = getVisibleCandleSlice(candles);
+    const gIdx = clientXToGlobalCandleIdx(e.clientX, box, updated.start, updated.slice.length);
+    if (gIdx >= 0) klineHoverIdx = gIdx;
+    rerenderKlineChartOnly();
+  }
+
+  function onWindowMouseUpForKline() {
+    if (!klineGestureState.pointerDown) return;
+    const moved = klineGestureState.movedDist;
+    const downIdx = klineGestureState.hoverIdxAtDown;
+    klineGestureState.pointerDown = false;
+    klineGestureState.movedDist = 0;
+    klineGestureState.hoverIdxAtDown = null;
+
+    if (moved <= 4 && downIdx !== null && downIdx >= 0) {
+      togglePinCandle(downIdx);
+    }
   }
 
   function formatSignedU(val) {
@@ -1771,10 +2074,8 @@
 
     const candles = kSeries.candles || [];
     const { slice, start } = getVisibleCandleSlice(candles);
-    const activeGlobalIdx = klineSelectedIdx !== null && klineSelectedIdx >= start && klineSelectedIdx < start + slice.length
-      ? klineSelectedIdx
-      : (start + slice.length - 1);
-    const activeCandle = candles[activeGlobalIdx] || slice[slice.length - 1];
+    const activeIdx = getActiveInspectIdx(candles, start, slice.length);
+    const activeCandle = activeIdx >= 0 ? candles[activeIdx] : null;
 
     const roiVal = Number(kSeries.totalRoi || 0);
     const roiColor = roiVal > 0 ? 'text-up' : (roiVal < 0 ? 'text-down' : '');
@@ -1887,7 +2188,7 @@
                 <div class="okx-kline-toolbar">
                   <div class="okx-ohlc-strip" id="okxOhlcStrip">${formatOhlcSummary(activeCandle, accChartMetric)}</div>
                 </div>
-                ${renderCandlestickSvgHtml(slice, start, activeGlobalIdx, accChartMetric)}
+                ${renderCandlestickSvgHtml(slice, start, activeIdx, klineIsPinMode ? klinePinnedIdx : -1, accChartMetric)}
               </div>
             </div>
 
@@ -1995,7 +2296,9 @@
   function switchAccountExchange(ex) {
     selectedExchange = ex;
     klineStartOffset = null;
-    klineSelectedIdx = null;
+    klineHoverIdx = null;
+    klinePinnedIdx = null;
+    klineIsPinMode = false;
     renderWorkspace();
     bindKlineGestures();
     syncExchangeLiveData(ex, false);
@@ -2004,7 +2307,9 @@
   function switchAccKline(period) {
     accKlinePeriod = period;
     klineStartOffset = null;
-    klineSelectedIdx = null;
+    klineHoverIdx = null;
+    klinePinnedIdx = null;
+    klineIsPinMode = false;
     renderWorkspace();
     bindKlineGestures();
   }
