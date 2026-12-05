@@ -463,7 +463,6 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* OKX 风格 K 线容器：点击出十字线+浮层，再点消失，长按滑动跟着变 */
   .okx-kline-wrap {
     position: relative;
     background-color: #08101a;
@@ -892,6 +891,7 @@
 
   const GROUP_CHAT_NAME = '集团聊天';
   const GROUP_ROOM_ID = 'room_group_chat';
+  const INITIAL_MAX_CANDLES = 30;
 
   const PROVIDER_PRESETS = {
     openai_compat: {
@@ -1113,7 +1113,7 @@
   let accPlrScope = 'day';
   let syncingAccountStats = false;
 
-  // K线状态：点击某根K线显示十字线+浮层，再点消失；按住/滑动时实时跟随切换
+  // K线状态：初始默认最多显示30根（不足30根显示实际根数），随页面缩放/手势增减；点击出十字线+浮层，再点消失，按住/滑动跟着变
   let klineVisibleCount = null;
   let klineStartOffset = null;
   let klineCrosshairVisible = false;
@@ -1136,7 +1136,7 @@
     touchCurrentIdx: -1,
     touchDownIdx: -1,
     pinchStartDist: 0,
-    pinchStartVis: 12,
+    pinchStartVis: INITIAL_MAX_CANDLES,
     pinchAnchorRatio: 0.5
   };
 
@@ -1286,6 +1286,7 @@
       if (res.ok && data && data.ok !== false) {
         liveAccountByExchange[exchange] = normalizeRealAccountPayload(exchange, data);
         klineStartOffset = null;
+        klineVisibleCount = null;
         klineCrosshairVisible = false;
         klineCrosshairIdx = -1;
       } else {
@@ -1308,21 +1309,19 @@
     return (series && series.candles) || [];
   }
 
-  function computeResponsiveDefaultVisibleCount(boxEl, total) {
+  function computeInitialVisibleCount(total) {
     if (!total) return 0;
-    const width = boxEl ? boxEl.clientWidth : (window.innerWidth || 640);
     const vvScale = (window.visualViewport && window.visualViewport.scale) ? window.visualViewport.scale : 1;
-    const effectiveWidth = Math.max(width / Math.max(vvScale, 0.5), 180);
-    // 根据页面宽度与缩放比例增减可见 K 线根数，保证单根蜡烛有合理视觉宽度
-    const ideal = Math.round(effectiveWidth / 34);
-    return Math.min(Math.max(ideal, Math.min(3, total)), total);
+    // 初始最多显示 30 根，数据不足 30 根有多少显示多少；页面缩放时按比例增减根数
+    const scaledLimit = Math.round(INITIAL_MAX_CANDLES / Math.max(vvScale, 0.5));
+    return Math.min(Math.max(scaledLimit, Math.min(2, total)), total);
   }
 
-  function getVisibleCandleSlice(allCandles, boxEl = null) {
+  function getVisibleCandleSlice(allCandles) {
     const total = allCandles.length;
     if (!total) return { slice: [], start: 0, end: 0, total: 0 };
-    const defaultVis = computeResponsiveDefaultVisibleCount(boxEl || document.getElementById('okxKlineBox'), total);
-    const rawVis = klineVisibleCount === null ? defaultVis : klineVisibleCount;
+    const baseVis = computeInitialVisibleCount(total);
+    const rawVis = klineVisibleCount === null ? baseVis : klineVisibleCount;
     const vis = Math.min(Math.max(Math.round(rawVis), Math.min(2, total)), total);
     const maxStart = Math.max(total - vis, 0);
     const start = klineStartOffset === null ? maxStart : Math.min(Math.max(Math.round(klineStartOffset), 0), maxStart);
@@ -1336,8 +1335,7 @@
     const minVis = Math.min(2, total);
     const clamped = Math.min(Math.max(Math.round(nextVis), minVis), total);
 
-    const box = document.getElementById('okxKlineBox');
-    const curDefault = computeResponsiveDefaultVisibleCount(box, total);
+    const curDefault = computeInitialVisibleCount(total);
     const oldVis = Math.min(Math.max(Math.round(klineVisibleCount === null ? curDefault : klineVisibleCount), minVis), total);
     const maxOldStart = Math.max(total - oldVis, 0);
     const oldStart = klineStartOffset === null ? maxOldStart : Math.min(Math.max(Math.round(klineStartOffset), 0), maxOldStart);
@@ -1382,7 +1380,7 @@
 
     return `
       <div class="okx-crosshair-card" id="okxCrosshairCard">
-        <div class="okx-crosshair-row"><span class="okx-crosshair-key">时间</span><strong>${escapeHtml(candle.label)}</strong></div>
+        <div class="okx-crosshair-row"><span class="okx-crosshair-key">日期</span><strong>${escapeHtml(candle.label)}</strong></div>
         <div class="okx-crosshair-row"><span class="okx-crosshair-key">开盘</span><span>${formatMetricValue(oVal, metric)}</span></div>
         <div class="okx-crosshair-row"><span class="okx-crosshair-key">最高</span><span class="text-up">${formatMetricValue(hVal, metric)}</span></div>
         <div class="okx-crosshair-row"><span class="okx-crosshair-key">最低</span><span class="text-down">${formatMetricValue(lVal, metric)}</span></div>
@@ -1432,7 +1430,7 @@
     }).join('');
 
     const stepX = plotW / ohlcList.length;
-    const candleW = Math.min(Math.max(stepX * 0.55, 3), 28);
+    const candleW = Math.min(Math.max(stepX * 0.58, 2.5), 26);
     const showEveryLabel = ohlcList.length > 10 ? Math.ceil(ohlcList.length / 6) : 1;
     let crosshairSvg = '';
 
@@ -1445,7 +1443,7 @@
       const yOpen = toY(item.o);
       const yClose = toY(item.c);
       const bodyTop = Math.min(yOpen, yClose);
-      const bodyHeight = Math.max(Math.abs(yClose - yOpen), 3);
+      const bodyHeight = Math.max(Math.abs(yClose - yOpen), 2.5);
       const xLeft = cx - candleW / 2;
       const isSelected = showCrosshair && item.globalIdx === activeGlobalIdx;
 
@@ -1468,8 +1466,8 @@
 
       return `
         <g>
-          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.6"></line>
-          <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1.2"></rect>
+          <line x1="${cx.toFixed(1)}" y1="${yHigh.toFixed(1)}" x2="${cx.toFixed(1)}" y2="${yLow.toFixed(1)}" stroke="${color}" stroke-width="1.5"></line>
+          <rect x="${xLeft.toFixed(1)}" y="${bodyTop.toFixed(1)}" width="${candleW.toFixed(1)}" height="${bodyHeight.toFixed(1)}" fill="${color}" rx="1"></rect>
           ${labelText}
         </g>
       `;
@@ -1488,7 +1486,7 @@
     const box = document.getElementById('okxKlineBox');
     if (!box) return;
     const candles = getCurrentCandles();
-    const { slice, start } = getVisibleCandleSlice(candles, box);
+    const { slice, start } = getVisibleCandleSlice(candles);
     if (klineCrosshairVisible && (klineCrosshairIdx < 0 || klineCrosshairIdx >= candles.length)) {
       klineCrosshairVisible = false;
       klineCrosshairIdx = -1;
@@ -1516,16 +1514,16 @@
       if (!total) return;
       const rect = box.getBoundingClientRect();
       const ratio = Math.min(Math.max((e.clientX - rect.left) / Math.max(rect.width, 1), 0), 1);
-      const curVis = getVisibleCandleSlice(getCurrentCandles(), box).slice.length || 6;
+      const curVis = getVisibleCandleSlice(getCurrentCandles()).slice.length || 6;
       const step = Math.max(1, Math.round(curVis * 0.25));
       setKlineVisibleCount(curVis + (e.deltaY > 0 ? step : -step), ratio);
     }, { passive: false });
 
-    // 2. 电脑鼠标按下：若已在十字线模式则拖动时实时跟随切换；单击某根K线显示/再点消失
+    // 2. 电脑鼠标：点击出十字线+浮层，再点消失；十字线显示时按住滑动实时跟随切换
     box.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       const candles = getCurrentCandles();
-      const { slice, start } = getVisibleCandleSlice(candles, box);
+      const { slice, start } = getVisibleCandleSlice(candles);
       if (!slice.length) return;
       const maxStart = Math.max(candles.length - slice.length, 0);
       const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
@@ -1543,7 +1541,7 @@
       const currentBox = document.getElementById('okxKlineBox');
       if (!currentBox) return;
       const candles = getCurrentCandles();
-      const { slice } = getVisibleCandleSlice(candles, currentBox);
+      const { slice } = getVisibleCandleSlice(candles);
       if (!slice.length) return;
 
       const dx = e.clientX - klineGestureState.mouseStartX;
@@ -1551,7 +1549,7 @@
       klineGestureState.mouseMovedDist = Math.max(klineGestureState.mouseMovedDist, Math.hypot(dx, dy));
 
       if (klineCrosshairVisible) {
-        const updated = getVisibleCandleSlice(candles, currentBox);
+        const updated = getVisibleCandleSlice(candles);
         const gIdx = clientXToGlobalCandleIdx(e.clientX, currentBox, updated.start, updated.slice.length);
         if (gIdx >= 0 && gIdx !== klineCrosshairIdx) {
           klineCrosshairIdx = gIdx;
@@ -1559,7 +1557,7 @@
         }
       } else if (klineGestureState.mouseMovedDist > 5) {
         const maxStart = Math.max(candles.length - slice.length, 0);
-        const pxPerCandle = Math.max((currentBox.clientWidth || 320) / slice.length, 8);
+        const pxPerCandle = Math.max((currentBox.clientWidth || 320) / slice.length, 6);
         const shift = -Math.round(dx / pxPerCandle);
         klineStartOffset = Math.min(Math.max(klineGestureState.mouseStartOffset + shift, 0), maxStart);
         rerenderKlineChartOnly();
@@ -1575,10 +1573,7 @@
       klineGestureState.mouseDownIdx = -1;
 
       if (moved <= 5) {
-        if (downIdx < 0) {
-          klineCrosshairVisible = false;
-          klineCrosshairIdx = -1;
-        } else if (klineCrosshairVisible && klineCrosshairIdx === downIdx) {
+        if (downIdx < 0 || (klineCrosshairVisible && klineCrosshairIdx === downIdx)) {
           klineCrosshairVisible = false;
           klineCrosshairIdx = -1;
         } else {
@@ -1589,10 +1584,10 @@
       }
     });
 
-    // 3. 手机端触摸手势：点击显示十字线+浮层，再点消失；长按/滑动时数据跟着变；双指捏合缩放
+    // 3. 手机端触摸手势：点击出十字线+浮层，再点消失；按住/滑动时数据跟着变；双指捏合缩放
     box.addEventListener('touchstart', (e) => {
       const candles = getCurrentCandles();
-      const { slice, start } = getVisibleCandleSlice(candles, box);
+      const { slice, start } = getVisibleCandleSlice(candles);
       if (!slice.length) return;
       const maxStart = Math.max(candles.length - slice.length, 0);
       const curStart = klineStartOffset === null ? maxStart : klineStartOffset;
@@ -1627,7 +1622,7 @@
 
     box.addEventListener('touchmove', (e) => {
       const candles = getCurrentCandles();
-      const { slice } = getVisibleCandleSlice(candles, box);
+      const { slice } = getVisibleCandleSlice(candles);
       if (!slice.length) return;
 
       if (e.touches.length === 1 && klineGestureState.touchActive) {
@@ -1637,8 +1632,7 @@
         klineGestureState.touchMovedDist = Math.max(klineGestureState.touchMovedDist, Math.hypot(dx, dy));
 
         if (klineCrosshairVisible) {
-          // 十字线已调出时，按住滑动实时跟随切换数据
-          const updated = getVisibleCandleSlice(candles, box);
+          const updated = getVisibleCandleSlice(candles);
           const gIdx = clientXToGlobalCandleIdx(t.clientX, box, updated.start, updated.slice.length);
           klineGestureState.touchCurrentIdx = gIdx;
           if (gIdx >= 0 && gIdx !== klineCrosshairIdx) {
@@ -1647,9 +1641,8 @@
           }
           if (e.cancelable) e.preventDefault();
         } else {
-          // 未调出十字线时，横向滑动平移 K 线
           const maxStart = Math.max(candles.length - slice.length, 0);
-          const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 8);
+          const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 6);
           const shift = -Math.round(dx / pxPerCandle);
           const nextStart = Math.min(Math.max(klineGestureState.touchStartOffset + shift, 0), maxStart);
           if (nextStart !== klineStartOffset) {
@@ -1674,10 +1667,7 @@
       if (e.touches.length === 0) {
         if (klineGestureState.touchActive && klineGestureState.touchMovedDist < 8) {
           const idx = klineGestureState.touchDownIdx;
-          if (idx < 0) {
-            klineCrosshairVisible = false;
-            klineCrosshairIdx = -1;
-          } else if (klineCrosshairVisible && klineCrosshairIdx === idx) {
+          if (idx < 0 || (klineCrosshairVisible && klineCrosshairIdx === idx)) {
             klineCrosshairVisible = false;
             klineCrosshairIdx = -1;
           } else {
@@ -1910,7 +1900,7 @@
     const plr = stats.plr[accPlrScope] || stats.plr.day;
 
     const candles = kSeries.candles || [];
-    const { slice, start } = getVisibleCandleSlice(candles, null);
+    const { slice, start } = getVisibleCandleSlice(candles);
     if (klineCrosshairVisible && (klineCrosshairIdx < 0 || klineCrosshairIdx >= candles.length)) {
       klineCrosshairVisible = false;
       klineCrosshairIdx = -1;
