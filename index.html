@@ -881,6 +881,8 @@
   </div>
 
 <script>
+  const DEFAULT_BACKEND_URL = 'https://jiushizhu.duckdns.org';
+
   window.addEventListener('error', function (e) {
     console.warn('页面捕获异常:', e.message || e);
   });
@@ -921,10 +923,14 @@
   };
 
   function normalizeBaseUrl(rawUrl) {
-    return String(rawUrl || '')
+    let cleaned = String(rawUrl || '')
       .trim()
       .replace(/\/+$/, '')
       .replace(/\/models$/i, '');
+    if (/^http:\/\/149\.248\.38\.159:8000$/i.test(cleaned) || /^http:\/\/jiushizhu\.duckdns\.org$/i.test(cleaned)) {
+      cleaned = DEFAULT_BACKEND_URL;
+    }
+    return cleaned;
   }
 
   function makeAgent(id, nickname, role, provider, modelId, description, systemPrompt, skills) {
@@ -1117,7 +1123,6 @@
   let accPlrScope = 'day';
   let syncingAccountStats = false;
 
-  // K线状态：初始默认最多显示30根（不足30根显示实际根数），随页面缩放/手势增减；点击出十字线+浮层，再点消失，按住/滑动跟着变
   let klineVisibleCount = null;
   let klineStartOffset = null;
   let klineCrosshairVisible = false;
@@ -1252,6 +1257,11 @@
       ? statsSrc.dailyCalendar
       : { [tp.ym]: { asOfDate: tp.ymdSlash, periodPnl: 0, days: {} } };
 
+    if (!Object.prototype.hasOwnProperty.call(calMap, calSelectedYm)) {
+      const keys = Object.keys(calMap).sort();
+      if (keys.length) calSelectedYm = keys[keys.length - 1];
+    }
+
     base.stats = {
       kline: klineOut,
       winRate: wrOut,
@@ -1266,15 +1276,10 @@
   }
 
   async function syncExchangeLiveData(exchange, force = false) {
-    const cfg = exchangeKeys[exchange] || {};
-    if (!cfg.apiKey || !cfg.apiSecret || (exchange === 'okx' && !cfg.passphrase)) {
-      liveAccountByExchange[exchange] = createEmptyAccountState(exchange);
-      if (exchange === selectedExchange) renderWorkspace();
-      return;
-    }
     if (!backendCfg.baseUrl) return;
     if (syncingAccountStats && !force) return;
 
+    const cfg = exchangeKeys[exchange] || {};
     syncingAccountStats = true;
     try {
       const endpoint = exchange === 'okx' ? '/api/exchange/okx/overview' : '/api/exchange/binance/overview';
@@ -1289,11 +1294,12 @@
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.ok !== false) {
         liveAccountByExchange[exchange] = normalizeRealAccountPayload(exchange, data);
+        updateBackendBadge(true, '已连接');
         klineStartOffset = null;
         klineVisibleCount = null;
         klineCrosshairVisible = false;
         klineCrosshairIdx = -1;
-      } else {
+      } else if (!cfg.apiKey && !cfg.apiSecret) {
         liveAccountByExchange[exchange] = createEmptyAccountState(exchange);
       }
     } catch (e) {
@@ -1316,7 +1322,6 @@
   function computeInitialVisibleCount(total) {
     if (!total) return 0;
     const vvScale = (window.visualViewport && window.visualViewport.scale) ? window.visualViewport.scale : 1;
-    // 初始最多显示 30 根，数据不足 30 根有多少显示多少；页面缩放时按比例增减根数
     const scaledLimit = Math.round(INITIAL_MAX_CANDLES / Math.max(vvScale, 0.5));
     return Math.min(Math.max(scaledLimit, Math.min(2, total)), total);
   }
@@ -1511,7 +1516,6 @@
     if (!box || box.dataset.gestureBound === '1') return;
     box.dataset.gestureBound = '1';
 
-    // 阻止图表区长按弹出系统菜单/选词
     box.addEventListener('contextmenu', (e) => {
       e.preventDefault();
     });
@@ -1519,7 +1523,6 @@
       e.preventDefault();
     });
 
-    // 1. 电脑滚轮缩放
     box.addEventListener('wheel', (e) => {
       e.preventDefault();
       const total = getCurrentCandles().length;
@@ -1531,7 +1534,6 @@
       setKlineVisibleCount(curVis + (e.deltaY > 0 ? step : -step), ratio);
     }, { passive: false });
 
-    // 2. 电脑鼠标：点击出十字线+浮层，再点消失；十字线显示时按住滑动实时跟随切换
     box.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       const candles = getCurrentCandles();
@@ -1601,7 +1603,6 @@
       }
     });
 
-    // 3. 手机端触摸手势：点击出十字线+浮层，再点消失；按住/滑动时数据跟着变；双指捏合缩放
     box.addEventListener('touchstart', (e) => {
       const candles = getCurrentCandles();
       const { slice, start } = getVisibleCandleSlice(candles);
@@ -2235,12 +2236,12 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
-          baseUrl: normalizeBaseUrl(parsed.baseUrl || 'http://149.248.38.159:8000'),
+          baseUrl: normalizeBaseUrl(parsed.baseUrl || DEFAULT_BACKEND_URL),
           token: String(parsed.token || '')
         };
       }
     } catch (e) {}
-    return { baseUrl: 'http://149.248.38.159:8000', token: '' };
+    return { baseUrl: DEFAULT_BACKEND_URL, token: '' };
   }
 
   let backendCfg = loadBackendConfig();
@@ -2265,12 +2266,12 @@
   }
 
   function openBackendConfigPrompt() {
-    const nextUrl = prompt('后端服务地址：', backendCfg.baseUrl || '');
+    const nextUrl = prompt('后端服务地址：', backendCfg.baseUrl || DEFAULT_BACKEND_URL);
     if (nextUrl === null) return;
     const nextToken = prompt('后端口令（可选）：', backendCfg.token || '');
     if (nextToken === null) return;
 
-    backendCfg = { baseUrl: normalizeBaseUrl(nextUrl), token: String(nextToken || '').trim() };
+    backendCfg = { baseUrl: normalizeBaseUrl(nextUrl) || DEFAULT_BACKEND_URL, token: String(nextToken || '').trim() };
     saveBackendConfig();
     syncFromBackend(true);
     syncExchangeLiveData(selectedExchange, true);
@@ -2340,7 +2341,7 @@
     if (/high demand|503|429|quota|overloaded/i.test(msg)) return { why: '服务端繁忙或触发限流', where: model, how: '稍后重试或更换模型' };
     if (/api key|unauthorized|401|403|permission/i.test(msg)) return { why: '密钥无效或无权限', where: 'API Key', how: '核对密钥与权限' };
     if (/model|not found|404|unexpected model/i.test(msg)) return { why: '模型不可用或路径不匹配', where: `${model} / ${base}`, how: '检查模型名与接口地址' };
-    if (/load failed|failed to fetch|networkerror|timeout|cors|mixed content/i.test(msg)) return { why: '网络或后端请求失败', where: backendCfg.baseUrl || '未配置', how: '检查后端服务状态' };
+    if (/load failed|failed to fetch|networkerror|timeout|cors|mixed content/i.test(msg)) return { why: '网络或后端请求失败', where: backendCfg.baseUrl || DEFAULT_BACKEND_URL, how: '检查后端服务状态' };
     return { why: msg || '连接失败', where: model, how: '检查配置后重试' };
   }
 
