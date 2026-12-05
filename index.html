@@ -463,6 +463,13 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .okx-kline-wrap,
+  .okx-kline-wrap * {
+    user-select: none !important;
+    -webkit-user-select: none !important;
+    -webkit-touch-callout: none !important;
+    -webkit-tap-highlight-color: transparent !important;
+  }
   .okx-kline-wrap {
     position: relative;
     background-color: #08101a;
@@ -470,16 +477,13 @@
     border-radius: 6px;
     overflow: hidden;
     touch-action: none;
-    user-select: none;
-    -webkit-user-select: none;
-    -webkit-touch-callout: none;
   }
   .okx-crosshair-card {
     position: absolute;
     top: 8px;
     left: 48px;
     z-index: 6;
-    background-color: rgba(13, 23, 36, 0.94);
+    background-color: rgba(13, 23, 36, 0.95);
     border: 1px solid #2b4563;
     border-radius: 6px;
     padding: 7px 9px;
@@ -1507,6 +1511,14 @@
     if (!box || box.dataset.gestureBound === '1') return;
     box.dataset.gestureBound = '1';
 
+    // 阻止图表区长按弹出系统菜单/选词
+    box.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+    box.addEventListener('selectstart', (e) => {
+      e.preventDefault();
+    });
+
     // 1. 电脑滚轮缩放
     box.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -1534,6 +1546,11 @@
       klineGestureState.mouseStartOffset = curStart;
       klineGestureState.mouseMovedDist = 0;
       klineGestureState.mouseDownIdx = clientXToGlobalCandleIdx(e.clientX, box, start, slice.length);
+
+      if (klineCrosshairVisible && klineGestureState.mouseDownIdx >= 0 && klineGestureState.mouseDownIdx !== klineCrosshairIdx) {
+        klineCrosshairIdx = klineGestureState.mouseDownIdx;
+        rerenderKlineChartOnly();
+      }
     });
 
     window.addEventListener('mousemove', (e) => {
@@ -1555,9 +1572,9 @@
           klineCrosshairIdx = gIdx;
           rerenderKlineChartOnly();
         }
-      } else if (klineGestureState.mouseMovedDist > 5) {
+      } else if (klineGestureState.mouseMovedDist > 4) {
         const maxStart = Math.max(candles.length - slice.length, 0);
-        const pxPerCandle = Math.max((currentBox.clientWidth || 320) / slice.length, 6);
+        const pxPerCandle = Math.max((currentBox.clientWidth || 320) / slice.length, 5);
         const shift = -Math.round(dx / pxPerCandle);
         klineStartOffset = Math.min(Math.max(klineGestureState.mouseStartOffset + shift, 0), maxStart);
         rerenderKlineChartOnly();
@@ -1572,7 +1589,7 @@
       klineGestureState.mouseMovedDist = 0;
       klineGestureState.mouseDownIdx = -1;
 
-      if (moved <= 5) {
+      if (moved <= 4) {
         if (downIdx < 0 || (klineCrosshairVisible && klineCrosshairIdx === downIdx)) {
           klineCrosshairVisible = false;
           klineCrosshairIdx = -1;
@@ -1631,6 +1648,8 @@
         const dy = t.clientY - klineGestureState.touchStartY;
         klineGestureState.touchMovedDist = Math.max(klineGestureState.touchMovedDist, Math.hypot(dx, dy));
 
+        if (e.cancelable) e.preventDefault();
+
         if (klineCrosshairVisible) {
           const updated = getVisibleCandleSlice(candles);
           const gIdx = clientXToGlobalCandleIdx(t.clientX, box, updated.start, updated.slice.length);
@@ -1639,17 +1658,15 @@
             klineCrosshairIdx = gIdx;
             rerenderKlineChartOnly();
           }
-          if (e.cancelable) e.preventDefault();
         } else {
           const maxStart = Math.max(candles.length - slice.length, 0);
-          const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 6);
+          const pxPerCandle = Math.max((box.clientWidth || 320) / slice.length, 5);
           const shift = -Math.round(dx / pxPerCandle);
           const nextStart = Math.min(Math.max(klineGestureState.touchStartOffset + shift, 0), maxStart);
           if (nextStart !== klineStartOffset) {
             klineStartOffset = nextStart;
             rerenderKlineChartOnly();
           }
-          if (Math.abs(dx) > Math.abs(dy) && e.cancelable) e.preventDefault();
         }
       } else if (e.touches.length === 2 && klineGestureState.pinchStartDist > 0) {
         if (e.cancelable) e.preventDefault();
@@ -1665,7 +1682,7 @@
         klineGestureState.pinchStartDist = 0;
       }
       if (e.touches.length === 0) {
-        if (klineGestureState.touchActive && klineGestureState.touchMovedDist < 8) {
+        if (klineGestureState.touchActive && klineGestureState.touchMovedDist < 10) {
           const idx = klineGestureState.touchDownIdx;
           if (idx < 0 || (klineCrosshairVisible && klineCrosshairIdx === idx)) {
             klineCrosshairVisible = false;
