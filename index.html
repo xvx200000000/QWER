@@ -20,7 +20,7 @@
 
   .sidebar {
     width: 196px;
-    background-color: #0f1926;
+    background-color: #0b131e;
     border-right: 1px solid #1e2d3d;
     display: flex;
     flex-direction: column;
@@ -131,7 +131,7 @@
 
   .topbar {
     height: 60px;
-    background-color: #0f1926;
+    background-color: #0b131e;
     border-bottom: 1px solid #1e2d3d;
     display: flex;
     align-items: center;
@@ -214,7 +214,7 @@
 
   .tab-bar {
     height: 40px;
-    background-color: #0d1724;
+    background-color: #0b131e;
     border-bottom: 1px solid #1e2d3d;
     display: flex;
     align-items: center;
@@ -503,16 +503,6 @@
     gap: 6px;
     flex-wrap: wrap;
   }
-  .kline-hint {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 8px;
-    font-size: 11px;
-    color: #64748b;
-    flex-wrap: wrap;
-  }
-
   .okx-kline-wrap,
   .okx-kline-wrap * {
     user-select: none !important;
@@ -526,7 +516,7 @@
     border: 1px solid #1e2d3d;
     border-radius: 6px;
     overflow: hidden;
-    touch-action: none;
+    touch-action: pan-y;
   }
   .okx-crosshair-card {
     position: absolute;
@@ -892,17 +882,88 @@
     .acc-kpi-val { font-size: 12px; }
     .okx-crosshair-card { top: 6px; font-size: 10.5px; }
   }
+
+/* ===== 统一配色与多端适配 ===== */
+:root { color-scheme: dark; }
+html { background-color: #0b131e; }
+body, .main-wrapper, .workspace, .sidebar, .topbar, .tab-bar { background-color: #0b131e; }
+button, input, select, textarea { font-family: inherit; }
+
+/* 紧凑居中的控制面板 */
+.sidebar { width: 140px; padding: 0 6px 20px; }
+.clock-box { justify-content: center; padding-left: 0; }
+.menu-parent { position: relative; justify-content: center; padding: 9px 12px; }
+.menu-left { justify-content: center; gap: 4px; }
+.arrow { position: absolute; right: 3px; font-size: 8px; }
+.sub-menu-list { padding-left: 0; }
+.sub-menu-item { text-align: center; }
+.sub-menu-item.active { border-left: none; background: rgba(16, 185, 129, 0.18); }
+
+.acc-panel { width: 100%; max-width: 1400px; margin: 0 auto; }
+.trend-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.nav-toggle, .drawer-mask { display: none; }
+
+@media (max-width: 768px) {
+  .sidebar { width: 112px; padding: 0 4px 24px; }
+  .clock-box { padding-left: 0; }
+  .menu-parent { padding: 9px 9px; }
+  .chat-layout { display: flex; flex-direction: column; height: 100%; }
+  .chat-main { flex: 1; }
+  .room-sidebar { flex-direction: row; overflow-x: auto; flex-shrink: 0; }
+  .room-item { flex: 0 0 auto; min-width: 96px; }
+  .agent-layout { align-content: start; }
+  .agent-list-panel { flex-direction: row; overflow-x: auto; min-width: 0; }
+  .agent-list-panel > * { flex: 0 0 auto; }
+  .agent-config-panel { min-width: 0; }
+  .agent-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 手机竖屏：菜单收起为抽屉 */
+@media (max-width: 600px) {
+  .trend-grid { grid-template-columns: minmax(0, 1fr); }
+  .sidebar {
+    position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; width: 150px; height: auto;
+    transform: translateX(-100%); visibility: hidden;
+    transition: transform 0.2s, visibility 0.2s;
+  }
+  body.drawer-open .sidebar { transform: none; visibility: visible; }
+  body.drawer-open .drawer-mask {
+    display: block; position: fixed; inset: 0; z-index: 40; background: rgba(4, 9, 16, 0.65);
+  }
+  .nav-toggle {
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 36px; height: 36px; border-radius: 8px; border: 1px solid #1e324a;
+    background: #0f1a29; color: #dbeafe; font-size: 18px; cursor: pointer;
+  }
+}
+
+/* 手机横屏：压缩顶部高度 */
+@media (max-height: 500px) {
+  .topbar { height: 48px; }
+  .clock-box { height: 40px; }
+  .tab-bar { height: 34px; }
+  .menu-parent { padding-top: 7px; padding-bottom: 7px; }
+  .workspace { padding-top: 8px; }
+}
+
+/* 触屏：避免 iOS 点输入框时自动放大 */
+@media (pointer: coarse) {
+  .form-input, .form-select, .form-textarea { font-size: 16px; }
+}
 </style>
 </head>
 <body>
 
-  <aside class="sidebar" id="sidebar">
+  <div class="drawer-mask" onclick="toggleDrawer(false)"></div>
+
+<aside class="sidebar" id="sidebar">
     <div class="clock-box" id="clock">00:00:00</div>
     <ul class="menu-list" id="sidebarMenu"></ul>
   </aside>
 
   <div class="main-wrapper">
     <header class="topbar">
+    <button type="button" class="nav-toggle" aria-label="打开菜单" onclick="toggleDrawer()">☰</button>
       <div class="music-player">
         <button class="play-btn" id="playBtn">▶</button>
         <span style="font-size: 12.5px; color: #e2e8f0; white-space: nowrap;">战歌</span>
@@ -1459,14 +1520,9 @@
     klineCrosshairY = null;
   }
 
-  function resetKlineViewAndRender() {
-    resetKlineView();
-    rerenderKlineChartOnly();
-  }
-
   function updateKlineMetrics(box) {
     if (box && box.clientWidth) klineSvgMetrics.w = Math.max(box.clientWidth, 260);
-    klineSvgMetrics.h = window.innerWidth <= 768 ? 240 : 270;
+    klineSvgMetrics.h = window.innerHeight <= 500 ? 200 : (window.innerWidth <= 768 ? 240 : 270);
   }
 
   function plotWidth() {
@@ -1684,9 +1740,6 @@
     const oldSvg = document.getElementById('okxCandleSvg');
     if (oldSvg) oldSvg.remove();
     box.insertAdjacentHTML('beforeend', cardHtml + svgHtml);
-
-    const countEl = document.getElementById('klineCountText');
-    if (countEl) countEl.textContent = `显示 ${Math.round(view.vis)} / ${view.total} 根`;
   }
 
   /* ===================== K线：手势 ===================== */
@@ -1842,6 +1895,7 @@
         g.y0 = t.clientY;
         g.startOffset = view.start;
         g.moved = 0;
+        g.horizontal = false;
         g.downIdx = xToGlobalIdx(p.x, view);
         g.downY = p.y;
         g.wasVisible = klineCrosshairVisible;
@@ -1876,6 +1930,14 @@
         const dx = t.clientX - g.x0;
         const dy = t.clientY - g.y0;
         g.moved = Math.max(g.moved, Math.hypot(dx, dy));
+        // 十字线未显示时，上下滑动交给页面滚动
+        if (!klineCrosshairVisible && !g.horizontal) {
+          if (Math.abs(dy) > Math.abs(dx)) {
+            if (g.moved > 6) g.active = false;
+            return;
+          }
+          if (g.moved > 3) g.horizontal = true;
+        }
         if (e.cancelable) e.preventDefault();
 
         if (klineCrosshairVisible) {
@@ -2085,13 +2147,13 @@
       <div class="rank-grid-2">
         <div class="acc-card">
           <div class="acc-card-head">
-            <div class="acc-card-title">盈利排名 Top 10</div>
+            <div class="acc-card-title">盈利 TOP 10</div>
           </div>
           <div class="rank-list">${renderRows(topWins, true)}</div>
         </div>
         <div class="acc-card">
           <div class="acc-card-head">
-            <div class="acc-card-title">亏损排名 Top 10</div>
+            <div class="acc-card-title">亏损 TOP 10</div>
           </div>
           <div class="rank-list">${renderRows(topLosses, false)}</div>
         </div>
@@ -2101,7 +2163,8 @@
 
   function renderYmPickerModal() {
     if (!ymPickerOpen) return '';
-    const years = [2024, 2025, 2026];
+    const thisYear = getTodayParts().year;
+    const years = [thisYear - 2, thisYear - 1, thisYear];
     const months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     return `
       <div class="ym-modal-mask" onclick="closeYmPicker(event)">
@@ -2187,7 +2250,7 @@
 
           <div class="fund-subbox">
             <div class="trend-head">
-              <span class="trend-name">最大连盈 / 连亏</span>
+              <span class="trend-name">连盈 / 连亏</span>
               ${renderScopeTabs('switchAccStreak', accStreakScope)}
             </div>
             <div class="streak-row">
@@ -2253,8 +2316,8 @@
       <div class="acc-card">
         <div class="acc-card-head">
           <div class="mini-tabs">
-            <button type="button" class="mini-tab-btn ${accKlineMode === 'trend' ? 'active' : ''}" style="font-size:12px;padding:5px 12px;" onclick="switchKlineMode('trend')">资金趋势K线</button>
-            <button type="button" class="mini-tab-btn ${accKlineMode === 'drawdown' ? 'active' : ''}" style="font-size:12px;padding:5px 12px;" onclick="switchKlineMode('drawdown')">资金回撤K线</button>
+            <button type="button" class="mini-tab-btn ${accKlineMode === 'trend' ? 'active' : ''}" style="font-size:12px;padding:5px 12px;" onclick="switchKlineMode('trend')">资金趋势</button>
+            <button type="button" class="mini-tab-btn ${accKlineMode === 'drawdown' ? 'active' : ''}" style="font-size:12px;padding:5px 12px;" onclick="switchKlineMode('drawdown')">资金回撤</button>
           </div>
           <div class="kline-toolbar-right">
             ${metricTabs}
@@ -2267,11 +2330,6 @@
         <div class="okx-kline-wrap" id="okxKlineBox">
           ${renderCrosshairCardHtml(activeCandle, view, klineCrosshairIdx, metric)}
           ${renderCandlestickSvgHtml(candles, view, klineCrosshairVisible, klineCrosshairIdx, klineCrosshairY, metric)}
-        </div>
-
-        <div class="kline-hint">
-          <span>点击显示十字线 · 左右滑动 · 滚轮 / 双指缩放 · <span id="klineCountText">显示 ${Math.round(view.vis)} / ${view.total} 根</span></span>
-          <button type="button" class="btn" style="padding:3px 8px;" onclick="resetKlineViewAndRender()">回到最新</button>
         </div>
       </div>
     `;
@@ -2786,7 +2844,7 @@
       { name: '模式选择', icon: '🎛️', children: modesData.map(m => m.name) },
       { name: '模式回测', icon: '⏪', children: ['历史回测', '参数对比', '回测报告'] },
       { name: '模式生成', icon: '✨', children: ['创建新模式'] },
-      { name: '账户状态', icon: '👤', children: ['总览状态'] },
+      { name: '账户状态', icon: '👤', direct: '总览状态', children: [] },
       { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
       { name: '系统配置', icon: '⚙️', children: ['API密钥', '模型接入', '通知设置'] }
     ];
@@ -2820,6 +2878,16 @@
     const menuConfig = getMenuConfig();
 
     ul.innerHTML = menuConfig.map(group => {
+      if (group.direct) {
+        const on = activeTab && activeTab.category === group.name;
+        return `
+          <li>
+            <div class="menu-parent ${on ? 'open' : ''}" onclick="onSelectSubItem('${group.name}', '${group.direct}')">
+              <span class="menu-left"><span>${group.icon}</span><span>${escapeHtml(group.name)}</span></span>
+            </div>
+          </li>
+        `;
+      }
       const isOpen = openGroups.has(group.name);
       const childrenHtml = group.children.map(sub => {
         const key = `${group.name}::${sub}`;
@@ -2839,6 +2907,10 @@
     }).join('');
   }
 
+  function toggleDrawer(force) {
+    document.body.classList.toggle('drawer-open', force);
+  }
+
   function onToggleGroup(groupName) {
     if (openGroups.has(groupName)) openGroups.delete(groupName);
     else openGroups.add(groupName);
@@ -2855,6 +2927,7 @@
   }
 
   function onSelectSubItem(category, subItem) {
+    toggleDrawer(false);
     openOrFocusTab(category, subItem);
     if (category === '模式选择') {
       const mode = getModeByName(subItem);
