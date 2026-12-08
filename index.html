@@ -288,18 +288,7 @@
     gap: 12px;
     padding-bottom: 24px;
   }
-  .acc-top-bar {
-    background-color: #0f1a29;
-    border: 1px solid #1d2e42;
-    border-radius: 8px;
-    padding: 10px 12px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .acc-exchange-switch {
+    .acc-exchange-switch {
     display: inline-flex;
     background-color: #09111b;
     border: 1px solid #1e3147;
@@ -950,6 +939,10 @@ button, input, select, textarea { font-family: inherit; }
 @media (pointer: coarse) {
   .form-input, .form-select, .form-textarea { font-size: 16px; }
 }
+
+/* 当前持仓：切换按钮居中 */
+.pos-head { display: grid; grid-template-columns: 1fr auto 1fr; }
+.pos-head .acc-meta { justify-content: flex-end; text-align: right; }
 </style>
 </head>
 <body>
@@ -1987,7 +1980,7 @@ button, input, select, textarea { font-family: inherit; }
   function formatSignedU(val) {
     const num = Number(val || 0);
     const sign = num > 0 ? '+' : '';
-    return `${sign}${num.toFixed(2)} U`;
+    return `${sign}${num.toFixed(2)}`;
   }
 
   function formatSignedDollar(val) {
@@ -1997,7 +1990,7 @@ button, input, select, textarea { font-family: inherit; }
   }
 
   function formatPlainU(val) {
-    return `${Number(val || 0).toFixed(2)} U`;
+    return Number(val || 0).toFixed(2);
   }
 
   function renderOkxDailyPnlSection(stats) {
@@ -2080,7 +2073,7 @@ button, input, select, textarea { font-family: inherit; }
 
     const selectedDayVal = Object.prototype.hasOwnProperty.call(daysData, calSelectedDay)
       ? formatSignedU(daysData[calSelectedDay])
-      : '0.00 U';
+      : '0.00';
 
     return `
       <div class="okx-pnl-card">
@@ -2369,21 +2362,14 @@ button, input, select, textarea { font-family: inherit; }
 
     return `
       <div class="acc-panel">
-        <div class="acc-top-bar">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:14.5px;color:#f8fafc;">账户总览</strong>
-            <span style="font-size:12px;color:#34d399;">${escapeHtml(acc.label)}</span>
-          </div>
-          <div class="acc-exchange-switch">
-            <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
-            <button type="button" class="acc-switch-btn ${selectedExchange === 'okx' ? 'active' : ''}" onclick="switchAccountExchange('okx')">欧易</button>
-          </div>
-        </div>
-
         <div class="acc-grid-main">
           <div class="acc-card">
-            <div class="acc-card-head">
+            <div class="acc-card-head pos-head">
               <div class="acc-card-title">当前持仓</div>
+              <div class="acc-exchange-switch">
+                <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
+                <button type="button" class="acc-switch-btn ${selectedExchange === 'okx' ? 'active' : ''}" onclick="switchAccountExchange('okx')">欧易</button>
+              </div>
               <div class="acc-meta"><span>${escapeHtml(acc.updatedAtText)}</span></div>
             </div>
 
@@ -2844,7 +2830,7 @@ button, input, select, textarea { font-family: inherit; }
       { name: '模式选择', icon: '🎛️', children: modesData.map(m => m.name) },
       { name: '模式回测', icon: '⏪', children: ['历史回测', '参数对比', '回测报告'] },
       { name: '模式生成', icon: '✨', children: ['创建新模式'] },
-      { name: '账户状态', icon: '👤', direct: '总览状态', children: [] },
+      { name: '账户状态', label: '账户总览', icon: '👤', direct: '总览状态', children: [] },
       { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
       { name: '系统配置', icon: '⚙️', children: ['API密钥', '模型接入', '通知设置'] }
     ];
@@ -2883,7 +2869,7 @@ button, input, select, textarea { font-family: inherit; }
         return `
           <li>
             <div class="menu-parent ${on ? 'open' : ''}" onclick="onSelectSubItem('${group.name}', '${group.direct}')">
-              <span class="menu-left"><span>${group.icon}</span><span>${escapeHtml(group.name)}</span></span>
+              <span class="menu-left"><span>${group.icon}</span><span>${escapeHtml(group.label || group.name)}</span></span>
             </div>
           </li>
         `;
