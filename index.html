@@ -953,6 +953,32 @@ button, input, select, textarea { font-family: inherit; }
 .mode-switch .knob { width: 16px; height: 16px; border-radius: 50%; background: #64748b; transition: transform 0.15s, background 0.15s; }
 .mode-switch.on { border-color: #10b981; color: #6ee7b7; background: rgba(16, 185, 129, 0.12); }
 .mode-switch.on .knob { background: #10b981; transform: translateX(2px); }
+
+/* 交易模式：列表头部与交易账户 */
+.mode-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.acct-btn { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; padding: 4px 12px; }
+.acct-btn small { font-size: 10px; color: #6ee7b7; }
+.add-agent-btn { width: 100%; padding: 9px 0; }
+.picker-overlay { position: fixed; inset: 0; z-index: 90; background: rgba(4, 9, 16, 0.7); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.picker-box { width: min(360px, 100%); max-height: 90vh; overflow-y: auto; background: #0f1a29; border: 1px solid #243952; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+.picker-title { font-size: 14.5px; font-weight: bold; color: #f8fafc; }
+.picker-hint { font-size: 11px; color: #64748b; }
+.picker-item { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 8px; border: 1px solid #243952; background: #132133; color: #e2e8f0; font-size: 13px; cursor: pointer; }
+.picker-item.picked { border-color: #10b981; background: rgba(16, 185, 129, 0.12); }
+.picker-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.picker-name { flex: 1; }
+.picker-tip { font-size: 11px; color: #94a3b8; }
+.picker-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+
+/* 点击反馈：按下缩小并变淡，松开 0.25 秒后恢复 */
+:where(button, .btn, .nav-pill, .menu-parent, .sub-menu-item, .agent-card, .room-item, [onclick]) {
+  transition: transform 0.15s ease, opacity 0.15s ease;
+}
+.is-pressed {
+  transform: scale(0.94) !important;
+  opacity: 0.55 !important;
+  transition: transform 0.08s ease, opacity 0.08s ease !important;
+}
 </style>
 </head>
 <body>
@@ -978,7 +1004,6 @@ button, input, select, textarea { font-family: inherit; }
         <div class="status-badge" id="backendBadge" style="cursor:pointer;" onclick="openBackendConfigPrompt()">
           <span class="dot"></span><span id="backendBadgeText">已连接</span>
         </div>
-        <div class="status-badge" id="modeBadge"><span class="dot"></span>集团聊天</div>
       </div>
     </header>
 
@@ -1073,8 +1098,8 @@ button, input, select, textarea { font-family: inherit; }
 
   const ALL_DEFAULT_IDS = DEFAULT_AGENTS.map(a => a.id);
   const DEFAULT_MODES = [
-    { id: 'mode_preset_1', name: '交易模式1', agentIds: [...ALL_DEFAULT_IDS], enabled: false },
-    { id: 'mode_preset_2', name: '交易模式2', agentIds: [...ALL_DEFAULT_IDS], enabled: false }
+    { id: 'mode_preset_1', name: '交易模式1', agentIds: [...ALL_DEFAULT_IDS], enabled: false, accountId: '' },
+    { id: 'mode_preset_2', name: '交易模式2', agentIds: [...ALL_DEFAULT_IDS], enabled: false, accountId: '' }
   ];
   const MODE_CREATE = '模式创建';
 
@@ -1083,7 +1108,7 @@ button, input, select, textarea { font-family: inherit; }
     return String(name || '').replace(/^模式预设(\d+)$/, '交易模式$1');
   }
   function normalizeMode(m) {
-    return { id: m.id, name: migrateModeName(m.name), agentIds: Array.isArray(m.agentIds) ? m.agentIds : [], enabled: m.enabled === true };
+    return { id: m.id, name: migrateModeName(m.name), agentIds: Array.isArray(m.agentIds) ? m.agentIds : [], enabled: m.enabled === true, accountId: EXCHANGE_IDS.includes(m.accountId) ? m.accountId : '' };
   }
   function nextModeName(modes) {
     let max = 0;
@@ -2893,8 +2918,6 @@ button, input, select, textarea { font-family: inherit; }
 
   function setHeaderModeLabel(label) {
     currentModeName = label;
-    const badge = document.getElementById('modeBadge');
-    if (badge) badge.innerHTML = `<span class="dot"></span>${escapeHtml(label)}`;
   }
 
   let lastLiveSig = '';
@@ -3162,7 +3185,7 @@ button, input, select, textarea { font-family: inherit; }
     if (modesData.some(m => m.name === rawName)) { alert(`「${rawName}」已存在`); return; }
 
     const checkedIds = Array.from(document.querySelectorAll('.new-mode-agent-cb:checked')).map(el => el.value);
-    const newMode = { id: `mode_${Date.now()}`, name: rawName, agentIds: checkedIds, enabled: false };
+    const newMode = { id: `mode_${Date.now()}`, name: rawName, agentIds: checkedIds, enabled: false, accountId: '' };
     modesData.push(newMode); saveModes(false);
     const newRoom = makeRoomForMode(newMode);
     chatRooms = ensureRoomsSynced([...chatRooms, newRoom]); saveRooms(false);
@@ -3171,6 +3194,54 @@ button, input, select, textarea { font-family: inherit; }
     activeModeForConfig = newMode.name; activeRoomId = newRoom.id; setHeaderModeLabel(newMode.name);
     openOrFocusTab('交易模式', newMode.name);
     renderSidebar(); renderTopTabs(); renderWorkspace();
+  }
+
+  const EXCHANGE_SHORT = { binance: '币安', okx: '欧易', okx_demo: '欧易模拟', okx_sub: '欧易子账户' };
+
+  function closeAccountPicker() {
+    const el = document.getElementById('accountPicker');
+    if (el) el.remove();
+  }
+
+  function openAccountPicker(modeId) {
+    const mode = modesData.find(m => m.id === modeId);
+    if (!mode) return;
+    closeAccountPicker();
+    const rows = EXCHANGE_IDS.map(id => {
+      const c = exchangeKeys[id] || {};
+      const ready = !!(c.apiKey && c.apiSecret && (id === 'binance' || c.passphrase));
+      const picked = mode.accountId === id;
+      return `
+        <button type="button" class="picker-item ${picked ? 'picked' : ''}" ${ready ? '' : 'disabled'} onclick="pickModeAccount('${modeId}', '${id}')">
+          <span class="status-lamp ${c.status === 'green' ? 'green' : 'yellow'}"></span>
+          <span class="picker-name">${escapeHtml(EXCHANGE_TITLES[id])}</span>
+          <span class="picker-tip">${picked ? '当前使用' : (ready ? '' : '未填写')}</span>
+        </button>`;
+    }).join('');
+    const box = document.createElement('div');
+    box.id = 'accountPicker';
+    box.className = 'picker-overlay';
+    box.onclick = (e) => { if (e.target === box) closeAccountPicker(); };
+    box.innerHTML = `
+      <div class="picker-box">
+        <div class="picker-title">${escapeHtml(mode.name)} · 选择交易账户</div>
+        <div class="picker-hint">账户来自「系统配置 → API密钥」，未填写的不能选择</div>
+        ${rows}
+        <div class="picker-actions">
+          <button type="button" class="btn" onclick="pickModeAccount('${modeId}', '')">清除选择</button>
+          <button type="button" class="btn" onclick="closeAccountPicker()">关闭</button>
+        </div>
+      </div>`;
+    document.body.appendChild(box);
+  }
+
+  function pickModeAccount(modeId, accountId) {
+    const mode = modesData.find(m => m.id === modeId);
+    if (!mode) return;
+    mode.accountId = accountId;
+    saveModes(true);
+    closeAccountPicker();
+    renderWorkspace();
   }
 
   function toggleModeEnabled(modeId) {
@@ -3249,12 +3320,12 @@ button, input, select, textarea { font-family: inherit; }
       ws.innerHTML = `
         <div class="agent-layout">
           <div class="agent-list-panel">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#94a3b8;">
-              <span>AI (${agentsData.length})</span>
-              <button type="button" class="mode-switch ${modeOn ? 'on' : ''}" onclick="toggleModeEnabled('${currentMode.id}')" aria-pressed="${modeOn}"><span class="knob"></span><span class="txt">${modeOn ? '已开启' : '已关闭'}</span></button>
-              <button class="btn" onclick="addAgent()">+ 添加</button>
+            <div class="mode-head">
+              <button type="button" class="mode-switch ${modeOn ? 'on' : ''}" onclick="toggleModeEnabled('${currentMode.id}')" aria-pressed="${modeOn}"><span class="knob"></span><span class="txt">${modeOn ? '开启' : '关闭'}</span></button>
+              <button type="button" class="btn acct-btn" onclick="openAccountPicker('${currentMode.id}')"><span>交易账户</span>${currentMode.accountId ? `<small>${escapeHtml(EXCHANGE_SHORT[currentMode.accountId])}</small>` : ''}</button>
             </div>
             ${cards}
+            <button type="button" class="btn add-agent-btn" onclick="addAgent()">+ 添加</button>
           </div>
 
           <div class="agent-config-panel">
@@ -3275,7 +3346,6 @@ button, input, select, textarea { font-family: inherit; }
               <div class="section-title">
                 <span>模型接口</span>
                 <span class="model-status-indicator">
-                  <button class="refresh-circle-btn ${isSpinning ? 'spinning' : ''}" onclick="refreshAgentModelStatus()" ${isSpinning ? 'disabled' : ''}>↻</button>
                   <span class="status-lamp ${lampClass}"></span>
                 </span>
               </div>
@@ -3381,6 +3451,55 @@ button, input, select, textarea { font-family: inherit; }
   bindKlineGestures();
   syncFromBackend(false);
   syncExchangeLiveData(selectedExchange, true);
+
+  /* ===================== 点击反馈 ===================== */
+  const PRESS_SELECTOR = 'button, .btn, .nav-pill, .menu-parent, .sub-menu-item, .agent-card, .room-item, [onclick]';
+  let pressedEl = null;
+
+  function pressTarget(e) {
+    const t = e.target;
+    if (!t || !t.closest || t.closest('svg')) return null;
+    const el = t.closest(PRESS_SELECTOR);
+    if (!el || el.disabled || el.getAttribute('aria-disabled') === 'true') return null;
+    if (el.matches('.drawer-mask, .picker-overlay, .center-toast-overlay, body, .workspace')) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width > 560 || r.height > 280) return null; // 大块容器不缩放
+    return el;
+  }
+
+  function elSignature(el) {
+    const oc = el.getAttribute('onclick');
+    return [el.tagName, oc || '', oc ? '' : (el.textContent || '').trim().slice(0, 40)].join('|');
+  }
+
+  function findBySignature(sig) {
+    const tag = sig.split('|')[0];
+    return Array.from(document.getElementsByTagName(tag)).find(x => elSignature(x) === sig) || null;
+  }
+
+  document.addEventListener('pointerdown', (e) => {
+    const el = pressTarget(e);
+    if (!el) return;
+    pressedEl = { el, sig: elSignature(el) };
+    el.classList.add('is-pressed');
+  }, true);
+
+  function releasePress() {
+    if (!pressedEl) return;
+    const { el, sig } = pressedEl;
+    pressedEl = null;
+    // 等点击处理完成（页面可能已重绘），再对当前元素保持“按下”外观 0.25 秒
+    setTimeout(() => {
+      const cur = el.isConnected ? el : findBySignature(sig);
+      if (cur) cur.classList.add('is-pressed');
+      setTimeout(() => {
+        el.classList.remove('is-pressed');
+        if (cur) cur.classList.remove('is-pressed');
+      }, 250);
+    }, 0);
+  }
+  document.addEventListener('pointerup', releasePress, true);
+  document.addEventListener('pointercancel', releasePress, true);
 
   /* ===================== 账户实时刷新（每 3 秒） ===================== */
   let liveSyncBusy = false;
