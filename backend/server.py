@@ -13,7 +13,9 @@ from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-from exchange_routes import BACKEND_TOKEN, require_token, router as exchange_router
+from contextlib import asynccontextmanager
+
+from exchange_routes import BACKEND_TOKEN, require_token, router as exchange_router, start_background, stop_background
 
 BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.getenv("STATE_FILE_PATH", str(BASE_DIR / "state.json")))
@@ -26,7 +28,14 @@ ALLOWED_ORIGINS = [
 log = logging.getLogger("backend")
 state_lock = threading.Lock()
 
-app = FastAPI(title="Multi-Agent Backend Relay", version="1.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    start_background()  # 历史账单同步 + 实时行情刷新
+    yield
+    await stop_background()
+
+
+app = FastAPI(title="Multi-Agent Backend Relay", version="1.2.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
