@@ -22,8 +22,7 @@ BACKEND_TOKEN = os.getenv("BACKEND_TOKEN", "").strip()
 SECRETS_FILE = Path(os.getenv("SECRETS_FILE_PATH", str(Path(__file__).resolve().parent / "exchange_secrets.json")))
 # 统计按哪个时区切日，默认 UTC+8
 TZ = timezone(timedelta(hours=float(os.getenv("STATS_TZ_OFFSET_HOURS", "8"))))
-HISTORY_CACHE_SECONDS = 120
-MAX_PAGES = 30
+HISTORY_CACHE_SECONDS = 180
 SECRET_KEYS = {"binance": ("apiKey", "apiSecret"), "okx": ("apiKey", "apiSecret", "passphrase")}
 
 
@@ -115,44 +114,62 @@ async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str]) ->
     raise HTTPException(status_code=429, detail="OKX 限流，请稍后再试")
 
 
-async def _okx_pages(client, path: str, cfg, cursor: str, time_key: str, since_ms: int) -> Tuple[list, str]:
-    """向更早翻页，返回 (记录, 警告)"""
+async def _okx_pages(client, path: str, query: str, cfg, cursor: str, time_key: str,
+                     since_ms: int, max_pages: int) -> Tuple[list, str, bool]:
+    """向更早翻页，返回 (记录, 警告, 是否没拉全)"""
     rows: List[Dict[str, Any]] = []
     after = ""
     try:
-        for _ in range(MAX_PAGES):
-            url = f"{path}?limit=100" + (f"&after={after}" if after else "")
+        for _ in range(max_pages):
+            url = f"{path}?limit=100{query}" + (f"&after={after}" if after else "")
             page = await _okx_get(client, url, cfg)
             rows.extend(page)
             if len(page) < 100 or _ms(page[-1].get(time_key)) < since_ms:
-                return rows, ""
+                return rows, "", False
             after = str(page[-1].get(cursor) or "")
             if not after:
-                return rows, ""
-            await asyncio.sleep(0.45)
-        return rows, "历史记录过多，只统计了最近部分"
+                return rows, "", False
+            await asyncio.sleep(0.4)
+        return rows, "历史记录较多，只统计了最近部分", True
     except HTTPException as exc:
         log.warning("%s 拉取失败: %s", path, exc.detail)
-        return rows, f"历史记录不完整: {exc.detail}"
+        return rows, f"历史记录不完整: {exc.detail}", True
 
 
-_history_cache: Dict[str, Tuple[float, list, list, list]] = {}
-_history_lock = asyncio.Lock()
+# 历史数据：后台加载 + 缓存。网页不用等，加载没完成时先返回持仓和余额
+_history: Dict[str, Dict[str, Any]] = {}
 
 
-async def _okx_history(client, cfg) -> Tuple[list, list, list]:
+async def _load_history(cfg) -> Dict[str, Any]:
+    since = int((datetime.now(TZ) - timedelta(days=93)).timestamp() * 1000)
+    async with httpx.AsyncClient() as client:
+        (pos, w1, _), (bills, w2, truncated), (flows, w3, _) = await asyncio.gather(
+            _okx_pages(client, "/api/v5/account/positions-history", "", cfg, "uTime", "uTime", since, 10),
+            _okx_pages(client, "/api/v5/account/bills-archive", "&ccy=USDT", cfg, "billId", "ts", since, 20),
+            _okx_pages(client, "/api/v5/account/bills-archive", "&ccy=USDT&type=1", cfg, "billId", "ts", since, 5),
+        )
+    covered_from = None
+    if truncated and bills:
+        covered_from = min(_ms(b.get("ts")) for b in bills)  # 更早的账单没拉到
+    warnings = [w for w in (w1, w2, w3) if w]
+    return {"positions": pos, "bills": bills + flows, "warnings": warnings, "coveredFrom": covered_from}
+
+
+async def _okx_history(cfg, wait: float = 25.0) -> Optional[Dict[str, Any]]:
     key = hashlib.sha256("|".join(cfg.values()).encode()).hexdigest()
-    async with _history_lock:
-        hit = _history_cache.get(key)
-        if hit and time.monotonic() - hit[0] < HISTORY_CACHE_SECONDS:
-            return hit[1], hit[2], hit[3]
-        since = int((datetime.now(TZ) - timedelta(days=93)).timestamp() * 1000)
-        positions, w1 = await _okx_pages(client, "/api/v5/account/positions-history", cfg, "uTime", "uTime", since)
-        bills, w2 = await _okx_pages(client, "/api/v5/account/bills-archive", cfg, "billId", "ts", since)
-        warnings = [w for w in (w1, w2) if w]
-        if not warnings:
-            _history_cache[key] = (time.monotonic(), positions, bills, warnings)
-        return positions, bills, warnings
+    entry = _history.setdefault(key, {"task": None, "result": None, "ts": 0.0})
+    fresh = entry["result"] is not None and time.monotonic() - entry["ts"] < HISTORY_CACHE_SECONDS
+    if not fresh and (entry["task"] is None or entry["task"].done()):
+        async def run():
+            try:
+                entry["result"], entry["ts"] = await _load_history(cfg), time.monotonic()
+            except Exception as exc:  # noqa
+                log.error("历史数据加载失败: %s", exc)
+                entry["error"] = str(exc)
+        entry["task"] = asyncio.create_task(run())
+    if entry["result"] is None and entry["task"] is not None:
+        await asyncio.wait({entry["task"]}, timeout=wait)
+    return entry["result"]
 
 
 # ---------------- 统计 ----------------
@@ -230,7 +247,8 @@ def _max_streak(records: List[Dict[str, Any]]) -> Dict[str, int]:
     return {"maxWin": best_w, "maxLoss": best_l}
 
 
-def build_stats(equity: float, upnl: float, history: list, bills: list, now: Optional[datetime] = None) -> Dict[str, Any]:
+def build_stats(equity: float, upnl: float, history: list, bills: list, now: Optional[datetime] = None,
+                covered_from_ms: Optional[int] = None) -> Dict[str, Any]:
     now = now or datetime.now(TZ)
     today = now.date()
     records = _trade_records(history)
@@ -239,8 +257,12 @@ def build_stats(equity: float, upnl: float, history: list, bills: list, now: Opt
     # 从当前余额倒推每天的起始余额，再算当天收益率（剔除出入金影响）
     daily: Dict[date, Tuple[float, float, float]] = {}  # 日期 -> (盈亏, 出入金, 收益率)
     balance = equity - upnl
+    covered_from = _dt(covered_from_ms).date() + timedelta(days=1) if covered_from_ms else None
     for i in range(100):
         d = today - timedelta(days=i)
+        if covered_from and d < covered_from:  # 更早的账单没拉到，无法倒推
+            daily[d] = (0.0, 0.0, 0.0)
+            continue
         pnl, cf = flows.get(d, (0.0, 0.0))
         start = balance - pnl - cf
         balance = start
@@ -352,7 +374,10 @@ async def okx_overview(req: ExchangeOverviewReq):
     async with httpx.AsyncClient() as client:
         balances = await _okx_get(client, "/api/v5/account/balance", cfg)
         raw_positions = await _okx_get(client, "/api/v5/account/positions", cfg)
-        history, bills, warnings = await _okx_history(client, cfg)
+    hist = await _okx_history(cfg)
+    warnings = list(hist["warnings"]) if hist else ["历史数据加载中，请稍后点刷新"]
+    history = hist["positions"] if hist else []
+    bills = hist["bills"] if hist else []
 
     acct = balances[0] if balances else {}
     equity = _num(acct.get("totalEq"))
@@ -392,5 +417,5 @@ async def okx_overview(req: ExchangeOverviewReq):
         "updatedAtText": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "warnings": warnings,
         "positions": {"equity": round(equity, 2), "availMargin": round(avail, 2), "upnl": upnl_final, "items": items},
-        "stats": build_stats(equity, upnl_final, history, bills),
+        "stats": build_stats(equity, upnl_final, history, bills, covered_from_ms=hist["coveredFrom"] if hist else None),
     }
