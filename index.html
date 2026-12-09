@@ -943,6 +943,16 @@ button, input, select, textarea { font-family: inherit; }
 /* 当前持仓：切换按钮居中 */
 .pos-head { display: grid; grid-template-columns: 1fr auto 1fr; }
 .pos-head .acc-meta { justify-content: flex-end; text-align: right; }
+
+/* 交易模式开关 */
+.mode-switch {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px;
+  border-radius: 999px; border: 1px solid #243952; background: #0b131e; color: #94a3b8;
+  font-size: 12px; cursor: pointer; flex-shrink: 0;
+}
+.mode-switch .knob { width: 16px; height: 16px; border-radius: 50%; background: #64748b; transition: transform 0.15s, background 0.15s; }
+.mode-switch.on { border-color: #10b981; color: #6ee7b7; background: rgba(16, 185, 129, 0.12); }
+.mode-switch.on .knob { background: #10b981; transform: translateX(2px); }
 </style>
 </head>
 <body>
@@ -1063,9 +1073,23 @@ button, input, select, textarea { font-family: inherit; }
 
   const ALL_DEFAULT_IDS = DEFAULT_AGENTS.map(a => a.id);
   const DEFAULT_MODES = [
-    { id: 'mode_preset_1', name: '模式预设1', agentIds: [...ALL_DEFAULT_IDS] },
-    { id: 'mode_preset_2', name: '模式预设2', agentIds: [...ALL_DEFAULT_IDS] }
+    { id: 'mode_preset_1', name: '交易模式1', agentIds: [...ALL_DEFAULT_IDS], enabled: false },
+    { id: 'mode_preset_2', name: '交易模式2', agentIds: [...ALL_DEFAULT_IDS], enabled: false }
   ];
+  const MODE_CREATE = '模式创建';
+
+  // 兼容旧数据：「模式预设N」自动改为「交易模式N」
+  function migrateModeName(name) {
+    return String(name || '').replace(/^模式预设(\d+)$/, '交易模式$1');
+  }
+  function normalizeMode(m) {
+    return { id: m.id, name: migrateModeName(m.name), agentIds: Array.isArray(m.agentIds) ? m.agentIds : [], enabled: m.enabled === true };
+  }
+  function nextModeName(modes) {
+    let max = 0;
+    modes.forEach(m => { const r = /^交易模式(\d+)$/.exec(m.name); if (r) max = Math.max(max, Number(r[1])); });
+    return `交易模式${Math.max(max, modes.length) + 1}`;
+  }
 
   const STORAGE_KEYS = {
     AGENTS: 'MULTI_AGENT_V5_AGENTS',
@@ -1075,29 +1099,34 @@ button, input, select, textarea { font-family: inherit; }
     EXCHANGE_KEYS: 'MULTI_AGENT_V8_EXCHANGE_KEYS'
   };
 
+  const EXCHANGE_IDS = ['binance', 'okx', 'okx_demo', 'okx_sub'];
+  const EXCHANGE_TITLES = { binance: '币安 (Binance)', okx: '欧易 (OKX)', okx_demo: '欧易模拟交易 (OKX Demo)', okx_sub: '欧易子账户 (OKX Sub-account)' };
+
   function loadExchangeKeys() {
+    let parsed = {};
     try {
       const raw = localStorage.getItem(STORAGE_KEYS.EXCHANGE_KEYS);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === 'object') {
-          return {
-            binance: { apiKey: parsed.binance?.apiKey || '', apiSecret: parsed.binance?.apiSecret || '', status: parsed.binance?.status || 'yellow' },
-            okx: { apiKey: parsed.okx?.apiKey || '', apiSecret: parsed.okx?.apiSecret || '', passphrase: parsed.okx?.passphrase || '', status: parsed.okx?.status || 'yellow' }
-          };
-        }
-      }
+      const obj = raw ? JSON.parse(raw) : null;
+      if (obj && typeof obj === 'object') parsed = obj;
     } catch (e) {}
-    return {
-      binance: { apiKey: '', apiSecret: '', status: 'yellow' },
-      okx: { apiKey: '', apiSecret: '', passphrase: '', status: 'yellow' }
-    };
+    const out = {};
+    EXCHANGE_IDS.forEach(id => {
+      const c = parsed[id] || {};
+      out[id] = { apiKey: c.apiKey || '', apiSecret: c.apiSecret || '', status: c.status || 'yellow' };
+      if (id !== 'binance') out[id].passphrase = c.passphrase || '';
+    });
+    return out;
   }
 
   let exchangeKeys = loadExchangeKeys();
-  let exApiEditing = { binance: false, okx: false };
-  let exApiShowPlain = { binance: false, okx: false };
-  let exApiTesting = { binance: false, okx: false };
+  let exApiEditing = { binance: false, okx: false, okx_demo: false, okx_sub: false };
+  let exApiShowPlain = { binance: false, okx: false, okx_demo: false, okx_sub: false };
+  let exApiTesting = { binance: false, okx: false, okx_demo: false, okx_sub: false };
+
+  const ACC_CACHE_KEY = 'MULTI_AGENT_V8_ACC_CACHE_okx';
+  function saveAccountCache(data) {
+    try { localStorage.setItem(ACC_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+  }
 
   function saveExchangeKeysLocal() {
     try { localStorage.setItem(STORAGE_KEYS.EXCHANGE_KEYS, JSON.stringify(exchangeKeys)); } catch (e) {}
@@ -1116,14 +1145,14 @@ button, input, select, textarea { font-family: inherit; }
         });
       } catch (e) {}
     }
-    await syncExchangeLiveData(ex, true);
+    if (ex === 'okx' || ex === 'binance') await syncExchangeLiveData(ex, true);
   }
 
   async function testExchangeApiConnection(ex) {
     if (exApiTesting[ex]) return;
     const cfg = exchangeKeys[ex];
-    if (!cfg.apiKey || !cfg.apiSecret || (ex === 'okx' && !cfg.passphrase)) {
-      alert(`请先填写完整的 ${ex === 'binance' ? '币安' : '欧易'} API 凭证`);
+    if (!cfg.apiKey || !cfg.apiSecret || (ex !== 'binance' && !cfg.passphrase)) {
+      alert(`请先填写完整的「${EXCHANGE_TITLES[ex]}」API 凭证`);
       return;
     }
     exApiTesting[ex] = true;
@@ -1139,12 +1168,12 @@ button, input, select, textarea { font-family: inherit; }
       if (!res.ok || data.ok === false) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
       exchangeKeys[ex].status = 'green';
       saveExchangeKeysLocal();
-      await syncExchangeLiveData(ex, true);
-      alert(`${ex === 'binance' ? '币安' : '欧易'} 连接成功`);
+      if (ex === 'okx') await syncExchangeLiveData(ex, true);
+      alert(`「${EXCHANGE_TITLES[ex]}」连接成功`);
     } catch (err) {
       exchangeKeys[ex].status = 'yellow';
       saveExchangeKeysLocal();
-      alert(`${ex === 'binance' ? '币安' : '欧易'} 连接失败：${err.message}`);
+      alert(`「${EXCHANGE_TITLES[ex]}」连接失败：${err.message}`);
     } finally {
       exApiTesting[ex] = false;
       renderWorkspace();
@@ -1390,6 +1419,12 @@ button, input, select, textarea { font-family: inherit; }
     const cfg = exchangeKeys[exchange] || {};
     const hasLocalKeys = !!(cfg.apiKey && cfg.apiSecret && (exchange !== 'okx' || cfg.passphrase));
     const showEmpty = (msg) => {
+      const cur = liveAccountByExchange[exchange];
+      if (cur && cur.__real) { // 已有（缓存或上次）数据时保留，只提示同步状态
+        if (msg) cur.updatedAtText = msg;
+        if (exchange === selectedExchange) renderWorkspace();
+        return;
+      }
       const empty = createEmptyAccountState(exchange);
       if (msg) empty.updatedAtText = msg;
       liveAccountByExchange[exchange] = empty;
@@ -1410,7 +1445,8 @@ button, input, select, textarea { font-family: inherit; }
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.ok !== false) {
-        liveAccountByExchange[exchange] = normalizeRealAccountPayload(exchange, data);
+        liveAccountByExchange[exchange] = Object.assign(normalizeRealAccountPayload(exchange, data), { __real: true });
+        if (exchange === 'okx') saveAccountCache(data);
         resetKlineView();
       } else {
         const detail = typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`;
@@ -2461,8 +2497,10 @@ button, input, select, textarea { font-family: inherit; }
 
     return `
       <div class="ex-api-grid">
-        ${renderExCard('binance', '币安 (Binance)', false)}
-        ${renderExCard('okx', '欧易 (OKX)', true)}
+        ${renderExCard('binance', EXCHANGE_TITLES.binance, false)}
+        ${renderExCard('okx', EXCHANGE_TITLES.okx, true)}
+        ${renderExCard('okx_demo', EXCHANGE_TITLES.okx_demo, true)}
+        ${renderExCard('okx_sub', EXCHANGE_TITLES.okx_sub, true)}
       </div>
     `;
   }
@@ -2732,7 +2770,7 @@ button, input, select, textarea { font-family: inherit; }
       if (raw) {
         const parsed = JSON.parse(raw);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map(m => ({ id: m.id, name: m.name, agentIds: Array.isArray(m.agentIds) ? m.agentIds : [] }));
+          return parsed.map(normalizeMode);
         }
       }
     } catch (e) {}
@@ -2808,11 +2846,11 @@ button, input, select, textarea { font-family: inherit; }
       const remote = data && data.state;
       if (remote && typeof remote === 'object') {
         if (Array.isArray(remote.agents) && remote.agents.length > 0) { agentsData = normalizeAgentsList(remote.agents); localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(agentsData)); }
-        if (Array.isArray(remote.modes) && remote.modes.length > 0) { modesData = remote.modes; localStorage.setItem(STORAGE_KEYS.MODES, JSON.stringify(modesData)); }
+        if (Array.isArray(remote.modes) && remote.modes.length > 0) { modesData = remote.modes.map(normalizeMode); localStorage.setItem(STORAGE_KEYS.MODES, JSON.stringify(modesData)); }
         if (Array.isArray(remote.rooms)) { chatRooms = ensureRoomsSynced(remote.rooms); localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(chatRooms)); }
         else { chatRooms = ensureRoomsSynced(chatRooms); }
         if (remote.selectedAgentId && agentsData.some(a => a.id === remote.selectedAgentId)) selectedAgentId = remote.selectedAgentId;
-        if (remote.activeModeForConfig && modesData.some(m => m.name === remote.activeModeForConfig)) activeModeForConfig = remote.activeModeForConfig;
+        if (remote.activeModeForConfig && modesData.some(m => m.name === migrateModeName(remote.activeModeForConfig))) activeModeForConfig = migrateModeName(remote.activeModeForConfig);
         if (remote.activeRoomId && chatRooms.some(r => r.id === remote.activeRoomId)) activeRoomId = remote.activeRoomId;
       } else { await pushStateToBackend(); }
       updateBackendBadge(true, '已连接');
@@ -2829,9 +2867,8 @@ button, input, select, textarea { font-family: inherit; }
     return [
       { name: '行情洞察', icon: '📈', children: ['实时盘口', '资金流向', '链上异动'] },
       { name: '实时聊天', icon: '💬', children: chatRooms.map(r => r.name) },
-      { name: '模式选择', icon: '🎛️', children: modesData.map(m => m.name) },
-      { name: '模式回测', icon: '⏪', children: ['历史回测', '参数对比', '回测报告'] },
-      { name: '模式生成', icon: '✨', children: ['创建新模式'] },
+      { name: '交易模式', icon: '🎛️', children: [...modesData.map(m => m.name), MODE_CREATE] },
+      { name: '模拟交易', icon: '⏪', children: modesData.map(m => m.name) },
       { name: '账户状态', label: '账户总览', icon: '👤', direct: '总览状态', children: [] },
       { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
       { name: '系统配置', icon: '⚙️', children: ['API密钥', '模型接入', '通知设置'] }
@@ -2859,6 +2896,8 @@ button, input, select, textarea { font-family: inherit; }
     const badge = document.getElementById('modeBadge');
     if (badge) badge.innerHTML = `<span class="dot"></span>${escapeHtml(label)}`;
   }
+
+  let lastLiveSig = '';
 
   function renderSidebar() {
     const ul = document.getElementById('sidebarMenu');
@@ -2908,7 +2947,7 @@ button, input, select, textarea { font-family: inherit; }
   function openOrFocusTab(category, subItem) {
     const key = `${category}::${subItem}`;
     if (!openTabs.some(t => t.key === key)) {
-      const tabLabel = category === '账户状态' ? '账户总览' : subItem;
+      const tabLabel = category === '账户状态' ? '账户总览' : (category === '模拟交易' ? `模拟 ${subItem}` : subItem);
       openTabs.push({ key, category, subItem, label: tabLabel, pinned: category === '账户状态' });
     }
     activeTabKey = key;
@@ -2917,7 +2956,7 @@ button, input, select, textarea { font-family: inherit; }
   function onSelectSubItem(category, subItem) {
     toggleDrawer(false);
     openOrFocusTab(category, subItem);
-    if (category === '模式选择') {
+    if (category === '交易模式' && subItem !== MODE_CREATE) {
       const mode = getModeByName(subItem);
       activeModeForConfig = mode.name;
       isAgentEditing = false;
@@ -2948,7 +2987,7 @@ button, input, select, textarea { font-family: inherit; }
     if (tab && tab.category === '实时聊天') {
       const room = chatRooms.find(r => r.name === tab.subItem);
       if (room) { activeRoomId = room.id; setHeaderModeLabel(room.name); }
-    } else if (tab && tab.category === '模式选择') {
+    } else if (tab && tab.category === '交易模式' && tab.subItem !== MODE_CREATE) {
       activeModeForConfig = tab.subItem; isAgentEditing = false; setHeaderModeLabel(tab.subItem);
     } else if (tab && tab.category === '账户状态') {
       syncExchangeLiveData(selectedExchange, false);
@@ -3101,11 +3140,11 @@ button, input, select, textarea { font-family: inherit; }
 
     return `
       <div class="generator-card">
-        <div class="section-title"><span style="font-size:14.5px;">创建新模式</span></div>
+        <div class="section-title"><span style="font-size:14.5px;">模式创建</span></div>
         <div class="mode-pill-list">${modeChips}</div>
         <div class="form-group">
           <label class="form-label">模式名称</label>
-          <input class="form-input" id="newModeNameInput" placeholder="模式预设3">
+          <input class="form-input" id="newModeNameInput" placeholder="${escapeHtml(nextModeName(modesData))}">
         </div>
         <div class="form-group">
           <label class="form-label">成员</label>
@@ -3118,28 +3157,28 @@ button, input, select, textarea { font-family: inherit; }
 
   function createNewModeAndRoom() {
     const nameInput = document.getElementById('newModeNameInput');
-    const rawName = (nameInput && nameInput.value.trim()) || `模式预设${modesData.length + 1}`;
+    const rawName = (nameInput && nameInput.value.trim()) || nextModeName(modesData);
     if (rawName === GROUP_CHAT_NAME) { alert('名称不可用'); return; }
     if (modesData.some(m => m.name === rawName)) { alert(`「${rawName}」已存在`); return; }
 
     const checkedIds = Array.from(document.querySelectorAll('.new-mode-agent-cb:checked')).map(el => el.value);
-    const newMode = { id: `mode_${Date.now()}`, name: rawName, agentIds: checkedIds };
+    const newMode = { id: `mode_${Date.now()}`, name: rawName, agentIds: checkedIds, enabled: false };
     modesData.push(newMode); saveModes(false);
     const newRoom = makeRoomForMode(newMode);
     chatRooms = ensureRoomsSynced([...chatRooms, newRoom]); saveRooms(false);
     pushStateToBackend();
 
     activeModeForConfig = newMode.name; activeRoomId = newRoom.id; setHeaderModeLabel(newMode.name);
-    openOrFocusTab('模式选择', newMode.name);
+    openOrFocusTab('交易模式', newMode.name);
     renderSidebar(); renderTopTabs(); renderWorkspace();
   }
 
-  function toggleAgentInActiveMode(agentId) {
-    if (!isAgentEditing) return;
-    const mode = getModeByName(activeModeForConfig);
+  function toggleModeEnabled(modeId) {
+    const mode = modesData.find(m => m.id === modeId);
     if (!mode) return;
-    mode.agentIds = mode.agentIds.includes(agentId) ? mode.agentIds.filter(id => id !== agentId) : [...mode.agentIds, agentId];
-    saveModes(false); renderWorkspace();
+    mode.enabled = !mode.enabled;
+    saveModes(true);
+    renderWorkspace();
   }
 
   function startAgentEdit() { isAgentEditing = true; renderWorkspace(); }
@@ -3173,12 +3212,12 @@ button, input, select, textarea { font-family: inherit; }
       return;
     }
 
-    if (tab.category === '模式生成') {
+    if (tab.category === '交易模式' && tab.subItem === MODE_CREATE) {
       ws.innerHTML = renderModeGeneratorWorkspace();
       return;
     }
 
-    if (tab.category === '模式选择') {
+    if (tab.category === '交易模式') {
       const currentMode = getModeByName(tab.subItem || activeModeForConfig);
       activeModeForConfig = currentMode.name;
       const agent = getSelectedAgent();
@@ -3205,13 +3244,14 @@ button, input, select, textarea { font-family: inherit; }
 
       const isSpinning = checkingAgentId === agent.id;
       const lampClass = agent.modelStatus === 'green' ? 'green' : 'yellow';
-      const agentInCurrentMode = currentMode.agentIds.includes(agent.id);
+      const modeOn = currentMode.enabled === true;
 
       ws.innerHTML = `
         <div class="agent-layout">
           <div class="agent-list-panel">
             <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#94a3b8;">
               <span>AI (${agentsData.length})</span>
+              <button type="button" class="mode-switch ${modeOn ? 'on' : ''}" onclick="toggleModeEnabled('${currentMode.id}')" aria-pressed="${modeOn}"><span class="knob"></span><span class="txt">${modeOn ? '已开启' : '已关闭'}</span></button>
               <button class="btn" onclick="addAgent()">+ 添加</button>
             </div>
             ${cards}
@@ -3219,11 +3259,8 @@ button, input, select, textarea { font-family: inherit; }
 
           <div class="agent-config-panel">
             <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d3d;padding-bottom:8px;gap:8px;flex-wrap:wrap;">
-              <strong style="font-size:14.5px;color:#f8fafc;">${escapeHtml(agent.nickname)} · ${escapeHtml(currentMode.name)}</strong>
+              <strong style="font-size:14.5px;color:#f8fafc;">${escapeHtml(agent.nickname)}</strong>
               <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;color:#a7f3d0;">
-                  <input type="checkbox" ${agentInCurrentMode ? 'checked' : ''} ${dis} onchange="toggleAgentInActiveMode('${agent.id}')"> 参与本模式
-                </label>
                 ${isAgentEditing ? `<button class="btn btn-primary" onclick="saveAgentEdit()">保存</button><button class="btn" onclick="cancelAgentEdit()">取消</button>` : `<button class="btn btn-warn" onclick="startAgentEdit()">编辑</button>`}
               </div>
             </div>
@@ -3327,6 +3364,17 @@ button, input, select, textarea { font-family: inherit; }
   const playBtn = document.getElementById('playBtn');
   if (playBtn) playBtn.addEventListener('click', () => { playBtn.innerText = playBtn.innerText === '▶' ? '❚❚' : '▶'; });
 
+  // 先用上次缓存的账户数据立刻显示，后台再刷新到最新
+  try {
+    const cachedRaw = localStorage.getItem(ACC_CACHE_KEY);
+    if (cachedRaw) {
+      const cachedData = JSON.parse(cachedRaw);
+      const cachedState = normalizeRealAccountPayload('okx', cachedData);
+      liveAccountByExchange.okx = Object.assign(cachedState, { __real: true });
+      lastLiveSig = JSON.stringify([cachedState.positions, cachedState.stats]);
+    }
+  } catch (e) {}
+
   renderSidebar();
   renderTopTabs();
   renderWorkspace();
@@ -3336,7 +3384,6 @@ button, input, select, textarea { font-family: inherit; }
 
   /* ===================== 账户实时刷新（每 3 秒） ===================== */
   let liveSyncBusy = false;
-  let lastLiveSig = '';
 
   function isUserInteractingWithAccount() {
     const g = klineGesture;
@@ -3367,7 +3414,8 @@ button, input, select, textarea { font-family: inherit; }
       }
       if (isUserInteractingWithAccount()) return; // 操作中不打断，下次再刷新画面
       lastLiveSig = sig;
-      liveAccountByExchange.okx = next;
+      saveAccountCache(data);
+      liveAccountByExchange.okx = Object.assign(next, { __real: true });
       renderWorkspace();
     } catch (e) {
       // 网络波动忽略
