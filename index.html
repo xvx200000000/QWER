@@ -1388,12 +1388,16 @@ button, input, select, textarea { font-family: inherit; }
 
   async function syncExchangeLiveData(exchange, force = false) {
     const cfg = exchangeKeys[exchange] || {};
-    if (!cfg.apiKey || !cfg.apiSecret || (exchange === 'okx' && !cfg.passphrase)) {
-      liveAccountByExchange[exchange] = createEmptyAccountState(exchange);
+    const hasLocalKeys = !!(cfg.apiKey && cfg.apiSecret && (exchange !== 'okx' || cfg.passphrase));
+    const showEmpty = (msg) => {
+      const empty = createEmptyAccountState(exchange);
+      if (msg) empty.updatedAtText = msg;
+      liveAccountByExchange[exchange] = empty;
       if (exchange === selectedExchange) renderWorkspace();
-      return;
-    }
-    if (!backendCfg.baseUrl) return;
+    };
+    // 币安后端暂未接入；欧易即使浏览器没存密钥，也尝试使用服务器上保存的密钥
+    if (exchange !== 'okx' && !hasLocalKeys) { showEmpty(); return; }
+    if (!backendCfg.baseUrl) { showEmpty('未配置后端地址'); return; }
     if (syncingAccountStats && !force) return;
 
     syncingAccountStats = true;
@@ -1402,20 +1406,18 @@ button, input, select, textarea { font-family: inherit; }
       const res = await fetch(`${backendCfg.baseUrl}${endpoint}`, {
         method: 'POST',
         headers: buildBackendHeaders(true),
-        body: JSON.stringify({
-          exchange,
-          config: cfg
-        })
+        body: JSON.stringify(hasLocalKeys ? { exchange, config: cfg } : { exchange })
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.ok !== false) {
         liveAccountByExchange[exchange] = normalizeRealAccountPayload(exchange, data);
         resetKlineView();
       } else {
-        liveAccountByExchange[exchange] = createEmptyAccountState(exchange);
+        const detail = typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`;
+        showEmpty(`同步失败：${detail}`.slice(0, 60));
       }
     } catch (e) {
-      // 保留已有状态
+      showEmpty(`同步失败：${(e && e.message) || '网络错误'}`.slice(0, 60));
     } finally {
       syncingAccountStats = false;
       if (exchange === selectedExchange) {
