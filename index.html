@@ -979,6 +979,12 @@ button, input, select, textarea { font-family: inherit; }
   opacity: 0.55 !important;
   transition: transform 0.08s ease, opacity 0.08s ease !important;
 }
+
+/* 指示灯：连接中黄灯闪烁 */
+@keyframes lampBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+.status-lamp.blink { animation: lampBlink 0.8s ease-in-out infinite; }
+.lamp-up { position: relative; top: -3px; }
+.mode-switch:disabled { opacity: 0.7; cursor: default; }
 </style>
 </head>
 <body>
@@ -3116,14 +3122,15 @@ button, input, select, textarea { font-family: inherit; }
     const inputEl = document.getElementById('chatInput');
     const text = (inputEl && inputEl.value.trim()) || '给出当前行情评估';
     const room = getActiveRoom();
-    const members = getAllowedAgentsForRoom(room);
+    const roomAgents = getAllowedAgentsForRoom(room);
+    const members = isMock ? roomAgents : roomAgents.filter(a => a.modelStatus === 'green');
 
     room.messages.push({ senderType: 'user', senderName: '你', text, time: getNowTime() });
     if (inputEl) inputEl.value = '';
     saveRooms(); renderWorkspace(); scrollChatBottom();
 
     if (!members.length) {
-      room.messages.push({ senderType: 'system', senderName: '系统', text: '未绑定 Agent', time: getNowTime() });
+      room.messages.push({ senderType: 'system', senderName: '系统', text: roomAgents.length ? '没有已开启的 Agent，请先在「交易模式」里开启' : '未绑定 Agent', time: getNowTime() });
       saveRooms(); renderWorkspace(); scrollChatBottom();
       return;
     }
@@ -3136,7 +3143,6 @@ button, input, select, textarea { font-family: inherit; }
       } else {
         try {
           const reply = await callSingleAgent(agent, `[${room.name}] ${text}`);
-          agent.modelStatus = 'green'; saveAgents(false);
           room.messages.push({ senderType: 'agent', senderName: agent.nickname, role: agent.role, modelId: agent.apiConfig.modelId, text: reply, time: getNowTime() });
         } catch (err) {
           agent.modelStatus = 'yellow'; saveAgents(false);
@@ -3301,7 +3307,7 @@ button, input, select, textarea { font-family: inherit; }
           <div class="agent-card ${a.id === agent.id ? 'active' : ''}" onclick="selectAgent('${a.id}')">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <span style="font-size:13px;font-weight:bold;color:#f8fafc;">${escapeHtml(a.nickname)}</span>
-              <span class="status-lamp ${a.modelStatus === 'green' ? 'green' : 'yellow'}"></span>
+              <span class="status-lamp ${a.modelStatus === 'green' ? 'green' : 'yellow'} ${checkingAgentId === a.id ? 'blink' : ''}"></span>
             </div>
             <div style="font-size:11px;color:#38bdf8;margin-top:2px;">${escapeHtml(a.role)}</div>
             <div style="font-size:11px;color:${inMode ? '#34d399' : '#64748b'};margin-top:2px;">${inMode ? '已参与' : '未参与'} · ${escapeHtml(a.apiConfig.modelId || '')}</div>
@@ -3346,7 +3352,8 @@ button, input, select, textarea { font-family: inherit; }
               <div class="section-title">
                 <span>模型接口</span>
                 <span class="model-status-indicator">
-                  <span class="status-lamp ${lampClass}"></span>
+                  <button type="button" class="mode-switch ${agent.modelStatus === 'green' ? 'on' : ''}" onclick="toggleAgentConnection('${agent.id}')" ${isSpinning ? 'disabled' : ''}><span class="knob"></span><span class="txt">${agent.modelStatus === 'green' ? '开启' : '关闭'}</span></button>
+                  <span class="status-lamp lamp-up ${lampClass} ${isSpinning ? 'blink' : ''}"></span>
                 </span>
               </div>
               <div class="config-grid">
@@ -3395,9 +3402,16 @@ button, input, select, textarea { font-family: inherit; }
 
   function selectAgent(id) { selectedAgentId = id; isAgentEditing = false; renderWorkspace(); }
   function updateAgent(field, val) { if (!isAgentEditing) return; getSelectedAgent()[field] = val; try { localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(agentsData)); } catch (e) {} }
-  async function refreshAgentModelStatus() {
-    const agent = getSelectedAgent();
-    if (checkingAgentId) return;
+  // 开启：真实连接一次模型，成功才变为开启；已开启时点击立即关闭
+  async function toggleAgentConnection(agentId) {
+    const agent = agentsData.find(a => a.id === agentId);
+    if (!agent || checkingAgentId) return;
+    if (agent.modelStatus === 'green') {
+      agent.modelStatus = 'yellow';
+      saveAgents();
+      renderWorkspace();
+      return;
+    }
     checkingAgentId = agent.id; renderWorkspace();
     try { await callSingleAgent(agent, 'OK', 16); agent.modelStatus = 'green'; }
     catch (err) { agent.modelStatus = 'yellow'; showCenterFailureToast(agent, err); }
