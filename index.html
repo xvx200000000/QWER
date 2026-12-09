@@ -3333,6 +3333,51 @@ button, input, select, textarea { font-family: inherit; }
   bindKlineGestures();
   syncFromBackend(false);
   syncExchangeLiveData(selectedExchange, true);
+
+  /* ===================== 账户实时刷新（每 3 秒） ===================== */
+  let liveSyncBusy = false;
+  let lastLiveSig = '';
+
+  function isUserInteractingWithAccount() {
+    const g = klineGesture;
+    return klineCrosshairVisible || ymPickerOpen || g.mouse.down || g.touch.active || g.pinch.active;
+  }
+
+  async function silentRefreshAccount() {
+    if (document.hidden || liveSyncBusy || syncingAccountStats) return;
+    if (selectedExchange !== 'okx' || !backendCfg.baseUrl) return;
+    const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
+    if (tab.category !== '账户状态') return;
+    liveSyncBusy = true;
+    try {
+      const cfg = exchangeKeys.okx || {};
+      const hasKeys = !!(cfg.apiKey && cfg.apiSecret && cfg.passphrase);
+      const res = await fetch(`${backendCfg.baseUrl}/api/exchange/okx/overview`, {
+        method: 'POST',
+        headers: buildBackendHeaders(true),
+        body: JSON.stringify(hasKeys ? { exchange: 'okx', config: cfg } : { exchange: 'okx' })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data || data.ok === false) return; // 出错时保留当前画面，下次再试
+      const next = normalizeRealAccountPayload('okx', data);
+      const sig = JSON.stringify([next.positions, next.stats]);
+      if (sig === lastLiveSig) {
+        document.querySelectorAll('.acc-meta > span').forEach(el => { el.textContent = next.updatedAtText; });
+        return;
+      }
+      if (isUserInteractingWithAccount()) return; // 操作中不打断，下次再刷新画面
+      lastLiveSig = sig;
+      liveAccountByExchange.okx = next;
+      renderWorkspace();
+    } catch (e) {
+      // 网络波动忽略
+    } finally {
+      liveSyncBusy = false;
+    }
+  }
+
+  setInterval(silentRefreshAccount, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) silentRefreshAccount(); });
 </script>
 </body>
 </html>
