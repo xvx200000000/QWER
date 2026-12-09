@@ -25,7 +25,8 @@ SECRETS_FILE = Path(os.getenv("SECRETS_FILE_PATH", str(Path(__file__).resolve().
 # 统计按哪个时区切日，默认 UTC+8
 TZ = timezone(timedelta(hours=float(os.getenv("STATS_TZ_OFFSET_HOURS", "8"))))
 DB_FILE = Path(os.getenv("DB_FILE_PATH", str(Path(__file__).resolve().parent / "history.db")))
-SECRET_KEYS = {"binance": ("apiKey", "apiSecret"), "okx": ("apiKey", "apiSecret", "passphrase")}
+OKX_KEYS = ("apiKey", "apiSecret", "passphrase")
+SECRET_KEYS = {"binance": ("apiKey", "apiSecret"), "okx": OKX_KEYS, "okx_demo": OKX_KEYS, "okx_sub": OKX_KEYS}
 
 
 def require_token(x_backend_token: Optional[str] = Header(default=None)) -> None:
@@ -79,15 +80,15 @@ def _save_store() -> None:
         raise HTTPException(status_code=500, detail="密钥保存失败，请检查服务器目录权限")
 
 
-def _resolve_okx_cfg(req_cfg: Optional[Dict[str, Any]]) -> Dict[str, str]:
-    cfg = {k: str((req_cfg or {}).get(k) or STORE["okx"].get(k) or "").strip() for k in SECRET_KEYS["okx"]}
+def _resolve_okx_cfg(req_cfg: Optional[Dict[str, Any]], ex: str = "okx") -> Dict[str, str]:
+    cfg = {k: str((req_cfg or {}).get(k) or STORE[ex].get(k) or "").strip() for k in OKX_KEYS}
     if not all(cfg.values()):
         raise HTTPException(status_code=400, detail="OKX API Key / Secret / Passphrase 不完整")
     return cfg
 
 
 # ---------------- OKX 请求 ----------------
-async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str]) -> List[Dict[str, Any]]:
+async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str], demo: bool = False) -> List[Dict[str, Any]]:
     for attempt in range(4):
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
         sign = base64.b64encode(
@@ -99,6 +100,8 @@ async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str]) ->
             "OK-ACCESS-TIMESTAMP": ts,
             "OK-ACCESS-PASSPHRASE": cfg["passphrase"],
         }
+        if demo:
+            headers["x-simulated-trading"] = "1"  # 欧易模拟盘
         try:
             resp = await client.get(f"{OKX_BASE_URL}{path}", headers=headers, timeout=15.0)
             data = resp.json()
@@ -139,6 +142,9 @@ def _open_db() -> sqlite3.Connection:
 
 
 DB = _open_db()
+_db_version = 0
+_load_cache: Dict[str, Any] = {}
+_stats_cache: Dict[str, Any] = {}
 
 
 def _meta_get(k: str, default: str = "") -> str:
@@ -153,6 +159,12 @@ def _meta_set(k: str, v: str) -> None:
         DB.commit()
 
 
+def _bump_version(added: int) -> None:
+    global _db_version
+    if added:
+        _db_version += 1
+
+
 def _save_bills(rows: List[Dict[str, Any]]) -> int:
     """返回新增条数（已存在的忽略）"""
     data = [
@@ -164,7 +176,9 @@ def _save_bills(rows: List[Dict[str, Any]]) -> int:
         before = DB.total_changes
         DB.executemany("INSERT OR IGNORE INTO bills VALUES(?,?,?,?,?,?)", data)
         DB.commit()
-        return DB.total_changes - before
+        added = DB.total_changes - before
+    _bump_version(added)
+    return added
 
 
 def _save_positions(rows: List[Dict[str, Any]]) -> int:
@@ -173,10 +187,21 @@ def _save_positions(rows: List[Dict[str, Any]]) -> int:
         before = DB.total_changes
         DB.executemany("INSERT OR IGNORE INTO positions VALUES(?,?,?)", data)
         DB.commit()
-        return DB.total_changes - before
+        added = DB.total_changes - before
+    _bump_version(added)
+    return added
 
 
 def _load_all() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
+    marker = (_db_version, _meta_get("bills_done"))
+    if _load_cache.get("marker") == marker:
+        return _load_cache["value"]
+    value = _load_all_uncached()
+    _load_cache.update(marker=marker, value=value)
+    return value
+
+
+def _load_all_uncached() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
     with _db_lock:
         bill_rows = DB.execute("SELECT bill_id, ts, ccy, type, inst_type, bal_chg FROM bills").fetchall()
         pos_rows = DB.execute("SELECT data FROM positions").fetchall()
@@ -192,6 +217,7 @@ def _wipe_history() -> None:
     with _db_lock:
         DB.executescript("DELETE FROM bills; DELETE FROM positions; DELETE FROM meta;")
         DB.commit()
+    _bump_version(1)
 
 
 # ---------------- 后台同步：新增数据永久保存 ----------------
@@ -284,14 +310,13 @@ async def _fetch_live(client, cfg) -> None:
 
 async def _live_loop() -> None:
     while True:
-        active = time.monotonic() - _last_view < 90
         cfg = _configured_okx()
-        if cfg and active:
+        if cfg:
             try:
                 async with httpx.AsyncClient() as client:
-                    while time.monotonic() - _last_view < 90:
+                    while _configured_okx() == cfg:
                         await _fetch_live(client, cfg)
-                        await asyncio.sleep(2)
+                        await asyncio.sleep(2 if time.monotonic() - _last_view < 90 else 4)
             except Exception as exc:  # noqa
                 log.warning("实时数据刷新失败: %s", getattr(exc, "detail", type(exc).__name__))
         await asyncio.sleep(3)
@@ -477,7 +502,6 @@ def build_stats(equity: float, upnl: float, history: list, bills: list, now: Opt
         "dailyCalendar": calendar,
         "topWins": sorted((r for r in records if r["pnl"] > 0), key=lambda r: -r["pnl"])[:10],
         "topLosses": sorted((r for r in records if r["pnl"] < 0), key=lambda r: r["pnl"])[:10],
-        "fills": records,
     }
 
 
@@ -497,14 +521,15 @@ async def save_exchange_config(req: ExchangeConfigReq):
 
 @router.post("/test")
 async def test_exchange_connection(req: ExchangeOverviewReq):
-    if req.exchange.strip().lower() != "okx":
+    ex = req.exchange.strip().lower()
+    if ex not in ("okx", "okx_demo", "okx_sub"):
         raise HTTPException(status_code=400, detail="币安接口尚未实现，目前仅支持欧易")
-    cfg = _resolve_okx_cfg(req.config)
+    cfg = _resolve_okx_cfg(req.config, ex)
     async with httpx.AsyncClient() as client:
-        await _okx_get(client, "/api/v5/account/balance", cfg)
-    STORE["okx"].update(cfg, status="green")  # 验证通过才保存
+        await _okx_get(client, "/api/v5/account/balance", cfg, demo=(ex == "okx_demo"))
+    STORE[ex].update(cfg, status="green")  # 验证通过才保存
     _save_store()
-    return {"ok": True, "exchange": "okx"}
+    return {"ok": True, "exchange": ex}
 
 
 @router.post("/okx/overview")
@@ -556,7 +581,12 @@ async def okx_overview(req: ExchangeOverviewReq):
         })
 
     upnl_final = round(total_upnl, 2)
-    stats = await asyncio.to_thread(build_stats, equity, upnl_final, history, bills, None, covered_from)
+    stats_key = (_db_version, round(equity, 2), upnl_final, datetime.now(TZ).strftime("%Y%m%d%H"), covered_from)
+    if _stats_cache.get("key") == stats_key:
+        stats = _stats_cache["value"]
+    else:
+        stats = await asyncio.to_thread(build_stats, equity, upnl_final, history, bills, None, covered_from)
+        _stats_cache.update(key=stats_key, value=stats)
     return {
         "ok": True,
         "updatedAtText": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
