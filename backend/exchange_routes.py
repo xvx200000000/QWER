@@ -6,6 +6,8 @@ import hmac
 import json
 import logging
 import os
+import sqlite3
+import threading
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -22,7 +24,7 @@ BACKEND_TOKEN = os.getenv("BACKEND_TOKEN", "").strip()
 SECRETS_FILE = Path(os.getenv("SECRETS_FILE_PATH", str(Path(__file__).resolve().parent / "exchange_secrets.json")))
 # 统计按哪个时区切日，默认 UTC+8
 TZ = timezone(timedelta(hours=float(os.getenv("STATS_TZ_OFFSET_HOURS", "8"))))
-HISTORY_CACHE_SECONDS = 180
+DB_FILE = Path(os.getenv("DB_FILE_PATH", str(Path(__file__).resolve().parent / "history.db")))
 SECRET_KEYS = {"binance": ("apiKey", "apiSecret"), "okx": ("apiKey", "apiSecret", "passphrase")}
 
 
@@ -114,62 +116,199 @@ async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str]) ->
     raise HTTPException(status_code=429, detail="OKX 限流，请稍后再试")
 
 
-async def _okx_pages(client, path: str, query: str, cfg, cursor: str, time_key: str,
-                     since_ms: int, max_pages: int) -> Tuple[list, str, bool]:
-    """向更早翻页，返回 (记录, 警告, 是否没拉全)"""
-    rows: List[Dict[str, Any]] = []
-    after = ""
+# ---------------- 永久存储（SQLite）----------------
+_db_lock = threading.Lock()
+
+
+def _open_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS bills(bill_id TEXT PRIMARY KEY, ts INTEGER, ccy TEXT, type TEXT, inst_type TEXT, bal_chg REAL);
+        CREATE INDEX IF NOT EXISTS idx_bills_ts ON bills(ts);
+        CREATE TABLE IF NOT EXISTS positions(pk TEXT PRIMARY KEY, u_time INTEGER, data TEXT);
+        CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
+        """
+    )
+    conn.commit()
     try:
-        for _ in range(max_pages):
-            url = f"{path}?limit=100{query}" + (f"&after={after}" if after else "")
-            page = await _okx_get(client, url, cfg)
-            rows.extend(page)
-            if len(page) < 100 or _ms(page[-1].get(time_key)) < since_ms:
-                return rows, "", False
-            after = str(page[-1].get(cursor) or "")
-            if not after:
-                return rows, "", False
-            await asyncio.sleep(0.4)
-        return rows, "历史记录较多，只统计了最近部分", True
-    except HTTPException as exc:
-        log.warning("%s 拉取失败: %s", path, exc.detail)
-        return rows, f"历史记录不完整: {exc.detail}", True
+        os.chmod(DB_FILE, 0o600)
+    except OSError:
+        pass
+    return conn
 
 
-# 历史数据：后台加载 + 缓存。网页不用等，加载没完成时先返回持仓和余额
-_history: Dict[str, Dict[str, Any]] = {}
+DB = _open_db()
 
 
-async def _load_history(cfg) -> Dict[str, Any]:
-    since = int((datetime.now(TZ) - timedelta(days=93)).timestamp() * 1000)
-    async with httpx.AsyncClient() as client:
-        (pos, w1, _), (bills, w2, truncated), (flows, w3, _) = await asyncio.gather(
-            _okx_pages(client, "/api/v5/account/positions-history", "", cfg, "uTime", "uTime", since, 10),
-            _okx_pages(client, "/api/v5/account/bills-archive", "&ccy=USDT", cfg, "billId", "ts", since, 20),
-            _okx_pages(client, "/api/v5/account/bills-archive", "&ccy=USDT&type=1", cfg, "billId", "ts", since, 5),
-        )
+def _meta_get(k: str, default: str = "") -> str:
+    with _db_lock:
+        row = DB.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+    return row[0] if row else default
+
+
+def _meta_set(k: str, v: str) -> None:
+    with _db_lock:
+        DB.execute("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)", (k, v))
+        DB.commit()
+
+
+def _save_bills(rows: List[Dict[str, Any]]) -> int:
+    """返回新增条数（已存在的忽略）"""
+    data = [
+        (str(r.get("billId")), _ms(r.get("ts")), str(r.get("ccy") or ""), str(r.get("type") or ""),
+         str(r.get("instType") or ""), _num(r.get("balChg")))
+        for r in rows if r.get("billId")
+    ]
+    with _db_lock:
+        before = DB.total_changes
+        DB.executemany("INSERT OR IGNORE INTO bills VALUES(?,?,?,?,?,?)", data)
+        DB.commit()
+        return DB.total_changes - before
+
+
+def _save_positions(rows: List[Dict[str, Any]]) -> int:
+    data = [(f"{r.get('posId')}:{r.get('uTime')}", _ms(r.get("uTime")), json.dumps(r, ensure_ascii=False)) for r in rows]
+    with _db_lock:
+        before = DB.total_changes
+        DB.executemany("INSERT OR IGNORE INTO positions VALUES(?,?,?)", data)
+        DB.commit()
+        return DB.total_changes - before
+
+
+def _load_all() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
+    with _db_lock:
+        bill_rows = DB.execute("SELECT bill_id, ts, ccy, type, inst_type, bal_chg FROM bills").fetchall()
+        pos_rows = DB.execute("SELECT data FROM positions").fetchall()
+    bills = [{"billId": r[0], "ts": r[1], "ccy": r[2], "type": r[3], "instType": r[4], "balChg": r[5]} for r in bill_rows]
+    positions = [json.loads(r[0]) for r in pos_rows]
     covered_from = None
-    if truncated and bills:
-        covered_from = min(_ms(b.get("ts")) for b in bills)  # 更早的账单没拉到
-    warnings = [w for w in (w1, w2, w3) if w]
-    return {"positions": pos, "bills": bills + flows, "warnings": warnings, "coveredFrom": covered_from}
+    if _meta_get("bills_done") != "1" and bills:
+        covered_from = min(b["ts"] for b in bills)  # 历史还没补完，更早的账单暂缺
+    return positions, bills, covered_from
 
 
-async def _okx_history(cfg, wait: float = 25.0) -> Optional[Dict[str, Any]]:
-    key = hashlib.sha256("|".join(cfg.values()).encode()).hexdigest()
-    entry = _history.setdefault(key, {"task": None, "result": None, "ts": 0.0})
-    fresh = entry["result"] is not None and time.monotonic() - entry["ts"] < HISTORY_CACHE_SECONDS
-    if not fresh and (entry["task"] is None or entry["task"].done()):
-        async def run():
+def _wipe_history() -> None:
+    with _db_lock:
+        DB.executescript("DELETE FROM bills; DELETE FROM positions; DELETE FROM meta;")
+        DB.commit()
+
+
+# ---------------- 后台同步：新增数据永久保存 ----------------
+_sync_state: Dict[str, Any] = {"error": "", "lastOk": 0.0}
+
+
+async def _pull(client, cfg, path: str, query: str, cursor_key: str, saver, max_pages: int, meta_cursor: str = "") -> bool:
+    """从新到旧翻页保存。meta_cursor 不为空时可断点续传；返回是否已到尽头。"""
+    after = _meta_get(meta_cursor) if meta_cursor else ""
+    for _ in range(max_pages):
+        page = await _okx_get(client, f"{path}?limit=100{query}" + (f"&after={after}" if after else ""), cfg)
+        new = saver(page)
+        if len(page) < 100:
+            return True
+        after = str(page[-1].get(cursor_key) or "")
+        if not after:
+            return True
+        if meta_cursor:
+            _meta_set(meta_cursor, after)
+        elif new == 0:  # 增量模式：这一页都已存过，后面更旧的也都有了
+            return True
+        await asyncio.sleep(0.4)
+    return False
+
+
+async def _check_account(client, cfg) -> None:
+    """换了欧易账户就清空旧账户的历史，避免数据混在一起"""
+    data = await _okx_get(client, "/api/v5/account/config", cfg)
+    uid = str((data[0] if data else {}).get("uid") or "")
+    if not uid:
+        return
+    old = _meta_get("uid")
+    if old and old != uid:
+        log.warning("检测到更换了欧易账户，已清空旧历史数据")
+        _wipe_history()
+    _meta_set("uid", uid)
+
+
+async def _sync_once(client, cfg) -> None:
+    # 1) 增量：最近 7 天账单 + 最新平仓记录
+    await _pull(client, cfg, "/api/v5/account/bills", "&ccy=USDT", "billId", _save_bills, 10)
+    await _pull(client, cfg, "/api/v5/account/positions-history", "", "uTime", _save_positions, 5)
+    # 2) 补历史（可断点续传，每轮补一部分，限流时下一轮接着补）
+    if _meta_get("transfers_done") != "1":
+        if await _pull(client, cfg, "/api/v5/account/bills-archive", "&ccy=USDT&type=1", "billId", _save_bills, 10):
+            _meta_set("transfers_done", "1")
+    if _meta_get("bills_done") != "1":
+        if await _pull(client, cfg, "/api/v5/account/bills-archive", "&ccy=USDT", "billId", _save_bills, 8, "bills_cursor"):
+            _meta_set("bills_done", "1")
+    if _meta_get("positions_done") != "1":
+        if await _pull(client, cfg, "/api/v5/account/positions-history", "", "uTime", _save_positions, 3, "positions_cursor"):
+            _meta_set("positions_done", "1")
+
+
+def _configured_okx() -> Optional[Dict[str, str]]:
+    cfg = {k: str(STORE["okx"].get(k) or "").strip() for k in SECRET_KEYS["okx"]}
+    return cfg if all(cfg.values()) else None
+
+
+async def _sync_loop() -> None:
+    while True:
+        cfg = _configured_okx()
+        if cfg:
             try:
-                entry["result"], entry["ts"] = await _load_history(cfg), time.monotonic()
+                async with httpx.AsyncClient() as client:
+                    await _check_account(client, cfg)
+                    await _sync_once(client, cfg)
+                _sync_state.update(error="", lastOk=time.time())
+            except HTTPException as exc:
+                _sync_state["error"] = str(exc.detail)
+                log.warning("历史同步失败: %s", exc.detail)
             except Exception as exc:  # noqa
-                log.error("历史数据加载失败: %s", exc)
-                entry["error"] = str(exc)
-        entry["task"] = asyncio.create_task(run())
-    if entry["result"] is None and entry["task"] is not None:
-        await asyncio.wait({entry["task"]}, timeout=wait)
-    return entry["result"]
+                _sync_state["error"] = type(exc).__name__
+                log.exception("历史同步异常")
+        await asyncio.sleep(30)
+
+
+# ---------------- 实时行情：有人在看时每 2 秒刷新余额和持仓 ----------------
+_live: Dict[str, Any] = {"ts": 0.0, "acct": None, "positions": None}
+_last_view = 0.0
+
+
+async def _fetch_live(client, cfg) -> None:
+    acct, positions = await asyncio.gather(
+        _okx_get(client, "/api/v5/account/balance", cfg),
+        _okx_get(client, "/api/v5/account/positions", cfg),
+    )
+    _live.update(ts=time.monotonic(), acct=acct, positions=positions)
+
+
+async def _live_loop() -> None:
+    while True:
+        active = time.monotonic() - _last_view < 90
+        cfg = _configured_okx()
+        if cfg and active:
+            try:
+                async with httpx.AsyncClient() as client:
+                    while time.monotonic() - _last_view < 90:
+                        await _fetch_live(client, cfg)
+                        await asyncio.sleep(2)
+            except Exception as exc:  # noqa
+                log.warning("实时数据刷新失败: %s", getattr(exc, "detail", type(exc).__name__))
+        await asyncio.sleep(3)
+
+
+_tasks: List[asyncio.Task] = []
+
+
+def start_background() -> None:
+    _tasks.extend([asyncio.create_task(_sync_loop()), asyncio.create_task(_live_loop())])
+
+
+async def stop_background() -> None:
+    for t in _tasks:
+        t.cancel()
+    await asyncio.gather(*_tasks, return_exceptions=True)
+    _tasks.clear()
 
 
 # ---------------- 统计 ----------------
@@ -370,22 +509,27 @@ async def test_exchange_connection(req: ExchangeOverviewReq):
 
 @router.post("/okx/overview")
 async def okx_overview(req: ExchangeOverviewReq):
+    global _last_view
+    _last_view = time.monotonic()
     cfg = _resolve_okx_cfg(req.config)
-    async with httpx.AsyncClient() as client:
-        balances = await _okx_get(client, "/api/v5/account/balance", cfg)
-        raw_positions = await _okx_get(client, "/api/v5/account/positions", cfg)
-    hist = await _okx_history(cfg)
-    warnings = list(hist["warnings"]) if hist else ["历史数据加载中，请稍后点刷新"]
-    history = hist["positions"] if hist else []
-    bills = hist["bills"] if hist else []
+    if not (_live["acct"] is not None and time.monotonic() - _live["ts"] < 6 and cfg == _configured_okx()):
+        async with httpx.AsyncClient() as client:
+            await _fetch_live(client, cfg)
+    balances, raw_positions = _live["acct"], _live["positions"]
+    history, bills, covered_from = await asyncio.to_thread(_load_all)
+
+    warnings = []
+    if _sync_state["error"]:
+        warnings.append(f"历史同步异常: {_sync_state['error']}")
+    if covered_from:
+        warnings.append("历史账单仍在后台补全中，统计会逐步变准")
+    if not bills and not history:
+        warnings.append("历史数据同步中，请稍候")
 
     acct = balances[0] if balances else {}
     equity = _num(acct.get("totalEq"))
     usdt = next((d for d in acct.get("details") or [] if str(d.get("ccy")).upper() == "USDT"), None)
-    if usdt:
-        avail = _num(usdt.get("availEq") or usdt.get("availBal"))
-    else:
-        avail = _num(acct.get("availEq"))
+    avail = _num(usdt.get("availEq") or usdt.get("availBal")) if usdt else _num(acct.get("availEq"))
 
     items, total_upnl = [], 0.0
     for p in raw_positions:
@@ -412,10 +556,11 @@ async def okx_overview(req: ExchangeOverviewReq):
         })
 
     upnl_final = round(total_upnl, 2)
+    stats = await asyncio.to_thread(build_stats, equity, upnl_final, history, bills, None, covered_from)
     return {
         "ok": True,
         "updatedAtText": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
         "warnings": warnings,
         "positions": {"equity": round(equity, 2), "availMargin": round(avail, 2), "upnl": upnl_final, "items": items},
-        "stats": build_stats(equity, upnl_final, history, bills, covered_from_ms=hist["coveredFrom"] if hist else None),
+        "stats": stats,
     }
