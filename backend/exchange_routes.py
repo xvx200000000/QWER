@@ -26,7 +26,8 @@ SECRETS_FILE = Path(os.getenv("SECRETS_FILE_PATH", str(Path(__file__).resolve().
 TZ = timezone(timedelta(hours=float(os.getenv("STATS_TZ_OFFSET_HOURS", "8"))))
 DB_FILE = Path(os.getenv("DB_FILE_PATH", str(Path(__file__).resolve().parent / "history.db")))
 OKX_KEYS = ("apiKey", "apiSecret", "passphrase")
-SECRET_KEYS = {"binance": ("apiKey", "apiSecret"), "okx": OKX_KEYS, "okx_demo": OKX_KEYS, "okx_sub": OKX_KEYS}
+BINANCE_KEYS = ("apiKey", "apiSecret")
+SECRET_KEYS = {"binance": BINANCE_KEYS, "binance_demo": BINANCE_KEYS, "okx": OKX_KEYS, "okx_demo": OKX_KEYS, "okx_sub": OKX_KEYS}
 
 
 def require_token(x_backend_token: Optional[str] = Header(default=None)) -> None:
@@ -119,20 +120,39 @@ async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str], de
     raise HTTPException(status_code=429, detail="OKX 限流，请稍后再试")
 
 
-# ---------------- 永久存储（SQLite）----------------
+# ---------------- 永久存储（SQLite，按账户分开保存）----------------
+ACCOUNTS = ("okx", "okx_demo", "okx_sub")  # 实盘 / 模拟盘 / 子账户，各自独立的历史数据
 _db_lock = threading.Lock()
 
 
 def _open_db() -> sqlite3.Connection:
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(bills)").fetchall()]
+    if cols and "acct" not in cols:  # 旧版（单账户）数据库：升级并归入实盘 okx
+        conn.executescript(
+            """
+            ALTER TABLE bills RENAME TO bills_old;
+            ALTER TABLE positions RENAME TO positions_old;
+            """
+        )
     conn.executescript(
         """
-        CREATE TABLE IF NOT EXISTS bills(bill_id TEXT PRIMARY KEY, ts INTEGER, ccy TEXT, type TEXT, inst_type TEXT, bal_chg REAL);
-        CREATE INDEX IF NOT EXISTS idx_bills_ts ON bills(ts);
-        CREATE TABLE IF NOT EXISTS positions(pk TEXT PRIMARY KEY, u_time INTEGER, data TEXT);
+        CREATE TABLE IF NOT EXISTS bills(acct TEXT, bill_id TEXT, ts INTEGER, ccy TEXT, type TEXT, inst_type TEXT, bal_chg REAL, PRIMARY KEY(acct, bill_id));
+        CREATE TABLE IF NOT EXISTS positions(acct TEXT, pk TEXT, u_time INTEGER, data TEXT, PRIMARY KEY(acct, pk));
         CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT);
         """
     )
+    if cols and "acct" not in cols:
+        conn.executescript(
+            """
+            INSERT OR IGNORE INTO bills SELECT 'okx', bill_id, ts, ccy, type, inst_type, bal_chg FROM bills_old;
+            INSERT OR IGNORE INTO positions SELECT 'okx', pk, u_time, data FROM positions_old;
+            DROP TABLE bills_old;
+            DROP TABLE positions_old;
+            UPDATE meta SET k = 'okx:' || k WHERE k NOT LIKE 'okx:%' AND k NOT LIKE 'okx_demo:%';
+            """
+        )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_bills_acct_ts ON bills(acct, ts)")
     conn.commit()
     try:
         os.chmod(DB_FILE, 0o600)
@@ -142,183 +162,190 @@ def _open_db() -> sqlite3.Connection:
 
 
 DB = _open_db()
-_db_version = 0
+_db_version: Dict[str, int] = {a: 0 for a in ACCOUNTS}
 _load_cache: Dict[str, Any] = {}
 _stats_cache: Dict[str, Any] = {}
 
 
-def _meta_get(k: str, default: str = "") -> str:
+def _meta_get(acct: str, k: str, default: str = "") -> str:
     with _db_lock:
-        row = DB.execute("SELECT v FROM meta WHERE k=?", (k,)).fetchone()
+        row = DB.execute("SELECT v FROM meta WHERE k=?", (f"{acct}:{k}",)).fetchone()
     return row[0] if row else default
 
 
-def _meta_set(k: str, v: str) -> None:
+def _meta_set(acct: str, k: str, v: str) -> None:
     with _db_lock:
-        DB.execute("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)", (k, v))
+        DB.execute("INSERT OR REPLACE INTO meta(k, v) VALUES(?, ?)", (f"{acct}:{k}", v))
         DB.commit()
 
 
-def _bump_version(added: int) -> None:
-    global _db_version
+def _bump_version(acct: str, added: int) -> None:
     if added:
-        _db_version += 1
+        _db_version[acct] += 1
 
 
-def _save_bills(rows: List[Dict[str, Any]]) -> int:
+def _save_bills(acct: str, rows: List[Dict[str, Any]]) -> int:
     """返回新增条数（已存在的忽略）"""
     data = [
-        (str(r.get("billId")), _ms(r.get("ts")), str(r.get("ccy") or ""), str(r.get("type") or ""),
+        (acct, str(r.get("billId")), _ms(r.get("ts")), str(r.get("ccy") or ""), str(r.get("type") or ""),
          str(r.get("instType") or ""), _num(r.get("balChg")))
         for r in rows if r.get("billId")
     ]
     with _db_lock:
         before = DB.total_changes
-        DB.executemany("INSERT OR IGNORE INTO bills VALUES(?,?,?,?,?,?)", data)
+        DB.executemany("INSERT OR IGNORE INTO bills VALUES(?,?,?,?,?,?,?)", data)
         DB.commit()
         added = DB.total_changes - before
-    _bump_version(added)
+    _bump_version(acct, added)
     return added
 
 
-def _save_positions(rows: List[Dict[str, Any]]) -> int:
-    data = [(f"{r.get('posId')}:{r.get('uTime')}", _ms(r.get("uTime")), json.dumps(r, ensure_ascii=False)) for r in rows]
+def _save_positions(acct: str, rows: List[Dict[str, Any]]) -> int:
+    data = [(acct, f"{r.get('posId')}:{r.get('uTime')}", _ms(r.get("uTime")), json.dumps(r, ensure_ascii=False)) for r in rows]
     with _db_lock:
         before = DB.total_changes
-        DB.executemany("INSERT OR IGNORE INTO positions VALUES(?,?,?)", data)
+        DB.executemany("INSERT OR IGNORE INTO positions VALUES(?,?,?,?)", data)
         DB.commit()
         added = DB.total_changes - before
-    _bump_version(added)
+    _bump_version(acct, added)
     return added
 
 
-def _load_all() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
-    marker = (_db_version, _meta_get("bills_done"))
-    if _load_cache.get("marker") == marker:
-        return _load_cache["value"]
-    value = _load_all_uncached()
-    _load_cache.update(marker=marker, value=value)
+def _load_all(acct: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
+    marker = (_db_version[acct], _meta_get(acct, "bills_done"))
+    hit = _load_cache.get(acct)
+    if hit and hit[0] == marker:
+        return hit[1]
+    value = _load_all_uncached(acct)
+    _load_cache[acct] = (marker, value)
     return value
 
 
-def _load_all_uncached() -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
+def _load_all_uncached(acct: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Optional[int]]:
     with _db_lock:
-        bill_rows = DB.execute("SELECT bill_id, ts, ccy, type, inst_type, bal_chg FROM bills").fetchall()
-        pos_rows = DB.execute("SELECT data FROM positions").fetchall()
+        bill_rows = DB.execute("SELECT bill_id, ts, ccy, type, inst_type, bal_chg FROM bills WHERE acct=?", (acct,)).fetchall()
+        pos_rows = DB.execute("SELECT data FROM positions WHERE acct=?", (acct,)).fetchall()
     bills = [{"billId": r[0], "ts": r[1], "ccy": r[2], "type": r[3], "instType": r[4], "balChg": r[5]} for r in bill_rows]
     positions = [json.loads(r[0]) for r in pos_rows]
     covered_from = None
-    if _meta_get("bills_done") != "1" and bills:
+    if _meta_get(acct, "bills_done") != "1" and bills:
         covered_from = min(b["ts"] for b in bills)  # 历史还没补完，更早的账单暂缺
     return positions, bills, covered_from
 
 
-def _wipe_history() -> None:
+def _wipe_history(acct: str) -> None:
     with _db_lock:
-        DB.executescript("DELETE FROM bills; DELETE FROM positions; DELETE FROM meta;")
+        DB.execute("DELETE FROM bills WHERE acct=?", (acct,))
+        DB.execute("DELETE FROM positions WHERE acct=?", (acct,))
+        DB.execute("DELETE FROM meta WHERE k LIKE ?", (f"{acct}:%",))
         DB.commit()
-    _bump_version(1)
+    _bump_version(acct, 1)
 
 
 # ---------------- 后台同步：新增数据永久保存 ----------------
-_sync_state: Dict[str, Any] = {"error": "", "lastOk": 0.0}
+_sync_state: Dict[str, Dict[str, Any]] = {a: {"error": "", "lastOk": 0.0} for a in ACCOUNTS}
 
 
-async def _pull(client, cfg, path: str, query: str, cursor_key: str, saver, max_pages: int, meta_cursor: str = "") -> bool:
+async def _pull(client, cfg, acct: str, path: str, query: str, cursor_key: str, saver, max_pages: int,
+                meta_cursor: str = "") -> bool:
     """从新到旧翻页保存。meta_cursor 不为空时可断点续传；返回是否已到尽头。"""
-    after = _meta_get(meta_cursor) if meta_cursor else ""
+    demo = acct == "okx_demo"
+    after = _meta_get(acct, meta_cursor) if meta_cursor else ""
     for _ in range(max_pages):
-        page = await _okx_get(client, f"{path}?limit=100{query}" + (f"&after={after}" if after else ""), cfg)
-        new = saver(page)
+        page = await _okx_get(client, f"{path}?limit=100{query}" + (f"&after={after}" if after else ""), cfg, demo)
+        new = saver(acct, page)
         if len(page) < 100:
             return True
         after = str(page[-1].get(cursor_key) or "")
         if not after:
             return True
         if meta_cursor:
-            _meta_set(meta_cursor, after)
+            _meta_set(acct, meta_cursor, after)
         elif new == 0:  # 增量模式：这一页都已存过，后面更旧的也都有了
             return True
         await asyncio.sleep(0.4)
     return False
 
 
-async def _check_account(client, cfg) -> None:
-    """换了欧易账户就清空旧账户的历史，避免数据混在一起"""
-    data = await _okx_get(client, "/api/v5/account/config", cfg)
+async def _check_account(client, cfg, acct: str) -> None:
+    """换了欧易账户就清空该账户的旧历史，避免数据混在一起"""
+    data = await _okx_get(client, "/api/v5/account/config", cfg, acct == "okx_demo")
     uid = str((data[0] if data else {}).get("uid") or "")
     if not uid:
         return
-    old = _meta_get("uid")
+    old = _meta_get(acct, "uid")
     if old and old != uid:
-        log.warning("检测到更换了欧易账户，已清空旧历史数据")
-        _wipe_history()
-    _meta_set("uid", uid)
+        log.warning("检测到 %s 更换了账户，已清空旧历史数据", acct)
+        _wipe_history(acct)
+    _meta_set(acct, "uid", uid)
 
 
-async def _sync_once(client, cfg) -> None:
+async def _sync_once(client, cfg, acct: str) -> None:
     # 1) 增量：最近 7 天账单 + 最新平仓记录
-    await _pull(client, cfg, "/api/v5/account/bills", "&ccy=USDT", "billId", _save_bills, 10)
-    await _pull(client, cfg, "/api/v5/account/positions-history", "", "uTime", _save_positions, 5)
+    await _pull(client, cfg, acct, "/api/v5/account/bills", "&ccy=USDT", "billId", _save_bills, 10)
+    await _pull(client, cfg, acct, "/api/v5/account/positions-history", "", "uTime", _save_positions, 5)
     # 2) 补历史（可断点续传，每轮补一部分，限流时下一轮接着补）
-    if _meta_get("transfers_done") != "1":
-        if await _pull(client, cfg, "/api/v5/account/bills-archive", "&ccy=USDT&type=1", "billId", _save_bills, 10):
-            _meta_set("transfers_done", "1")
-    if _meta_get("bills_done") != "1":
-        if await _pull(client, cfg, "/api/v5/account/bills-archive", "&ccy=USDT", "billId", _save_bills, 8, "bills_cursor"):
-            _meta_set("bills_done", "1")
-    if _meta_get("positions_done") != "1":
-        if await _pull(client, cfg, "/api/v5/account/positions-history", "", "uTime", _save_positions, 3, "positions_cursor"):
-            _meta_set("positions_done", "1")
+    if _meta_get(acct, "transfers_done") != "1":
+        if await _pull(client, cfg, acct, "/api/v5/account/bills-archive", "&ccy=USDT&type=1", "billId", _save_bills, 10):
+            _meta_set(acct, "transfers_done", "1")
+    if _meta_get(acct, "bills_done") != "1":
+        if await _pull(client, cfg, acct, "/api/v5/account/bills-archive", "&ccy=USDT", "billId", _save_bills, 8, "bills_cursor"):
+            _meta_set(acct, "bills_done", "1")
+    if _meta_get(acct, "positions_done") != "1":
+        if await _pull(client, cfg, acct, "/api/v5/account/positions-history", "", "uTime", _save_positions, 3, "positions_cursor"):
+            _meta_set(acct, "positions_done", "1")
 
 
-def _configured_okx() -> Optional[Dict[str, str]]:
-    cfg = {k: str(STORE["okx"].get(k) or "").strip() for k in SECRET_KEYS["okx"]}
+def _configured(acct: str) -> Optional[Dict[str, str]]:
+    cfg = {k: str(STORE[acct].get(k) or "").strip() for k in OKX_KEYS}
     return cfg if all(cfg.values()) else None
 
 
 async def _sync_loop() -> None:
     while True:
-        cfg = _configured_okx()
-        if cfg:
+        for acct in ACCOUNTS:
+            cfg = _configured(acct)
+            if not cfg:
+                continue
             try:
                 async with httpx.AsyncClient() as client:
-                    await _check_account(client, cfg)
-                    await _sync_once(client, cfg)
-                _sync_state.update(error="", lastOk=time.time())
+                    await _check_account(client, cfg, acct)
+                    await _sync_once(client, cfg, acct)
+                _sync_state[acct].update(error="", lastOk=time.time())
             except HTTPException as exc:
-                _sync_state["error"] = str(exc.detail)
-                log.warning("历史同步失败: %s", exc.detail)
+                _sync_state[acct]["error"] = str(exc.detail)
+                log.warning("%s 历史同步失败: %s", acct, exc.detail)
             except Exception as exc:  # noqa
-                _sync_state["error"] = type(exc).__name__
-                log.exception("历史同步异常")
+                _sync_state[acct]["error"] = type(exc).__name__
+                log.exception("%s 历史同步异常", acct)
         await asyncio.sleep(30)
 
 
 # ---------------- 实时行情：有人在看时每 2 秒刷新余额和持仓 ----------------
-_live: Dict[str, Any] = {"ts": 0.0, "acct": None, "positions": None}
-_last_view = 0.0
+_live: Dict[str, Dict[str, Any]] = {a: {"ts": 0.0, "acct": None, "positions": None} for a in ACCOUNTS}
+_last_view: Dict[str, float] = {a: 0.0 for a in ACCOUNTS}
 
 
-async def _fetch_live(client, cfg) -> None:
-    acct, positions = await asyncio.gather(
-        _okx_get(client, "/api/v5/account/balance", cfg),
-        _okx_get(client, "/api/v5/account/positions", cfg),
+async def _fetch_live(client, cfg, acct: str) -> None:
+    demo = acct == "okx_demo"
+    balance, positions = await asyncio.gather(
+        _okx_get(client, "/api/v5/account/balance", cfg, demo),
+        _okx_get(client, "/api/v5/account/positions", cfg, demo),
     )
-    _live.update(ts=time.monotonic(), acct=acct, positions=positions)
+    _live[acct].update(ts=time.monotonic(), acct=balance, positions=positions)
 
 
-async def _live_loop() -> None:
+async def _live_loop(acct: str) -> None:
     while True:
-        cfg = _configured_okx()
+        cfg = _configured(acct)
         if cfg:
             try:
                 async with httpx.AsyncClient() as client:
-                    while _configured_okx() == cfg:
-                        await _fetch_live(client, cfg)
-                        await asyncio.sleep(2 if time.monotonic() - _last_view < 90 else 4)
+                    while _configured(acct) == cfg:
+                        await _fetch_live(client, cfg, acct)
+                        await asyncio.sleep(2 if time.monotonic() - _last_view[acct] < 90 else 4)
             except Exception as exc:  # noqa
-                log.warning("实时数据刷新失败: %s", getattr(exc, "detail", type(exc).__name__))
+                log.warning("%s 实时数据刷新失败: %s", acct, getattr(exc, "detail", type(exc).__name__))
         await asyncio.sleep(3)
 
 
@@ -326,7 +353,9 @@ _tasks: List[asyncio.Task] = []
 
 
 def start_background() -> None:
-    _tasks.extend([asyncio.create_task(_sync_loop()), asyncio.create_task(_live_loop())])
+    _tasks.append(asyncio.create_task(_sync_loop()))
+    for acct in ACCOUNTS:
+        _tasks.append(asyncio.create_task(_live_loop(acct)))
 
 
 async def stop_background() -> None:
@@ -532,29 +561,31 @@ async def test_exchange_connection(req: ExchangeOverviewReq):
     return {"ok": True, "exchange": ex}
 
 
-@router.post("/okx/overview")
-async def okx_overview(req: ExchangeOverviewReq):
-    global _last_view
-    _last_view = time.monotonic()
-    cfg = _resolve_okx_cfg(req.config)
-    if not (_live["acct"] is not None and time.monotonic() - _live["ts"] < 6 and cfg == _configured_okx()):
+@router.post("/{acct}/overview")
+async def account_overview(acct: str, req: ExchangeOverviewReq):
+    if acct not in ACCOUNTS:
+        raise HTTPException(status_code=400, detail="币安的数据接口尚未实现，目前支持欧易（实盘、模拟、子账户）")
+    _last_view[acct] = time.monotonic()
+    cfg = _resolve_okx_cfg(req.config, acct)
+    live = _live[acct]
+    if not (live["acct"] is not None and time.monotonic() - live["ts"] < 6 and cfg == _configured(acct)):
         async with httpx.AsyncClient() as client:
-            await _fetch_live(client, cfg)
-    balances, raw_positions = _live["acct"], _live["positions"]
-    history, bills, covered_from = await asyncio.to_thread(_load_all)
+            await _fetch_live(client, cfg, acct)
+    balances, raw_positions = live["acct"], live["positions"]
+    history, bills, covered_from = await asyncio.to_thread(_load_all, acct)
 
     warnings = []
-    if _sync_state["error"]:
-        warnings.append(f"历史同步异常: {_sync_state['error']}")
+    if _sync_state[acct]["error"]:
+        warnings.append(f"历史同步异常: {_sync_state[acct]['error']}")
     if covered_from:
         warnings.append("历史账单仍在后台补全中，统计会逐步变准")
     if not bills and not history:
         warnings.append("历史数据同步中，请稍候")
 
-    acct = balances[0] if balances else {}
-    equity = _num(acct.get("totalEq"))
-    usdt = next((d for d in acct.get("details") or [] if str(d.get("ccy")).upper() == "USDT"), None)
-    avail = _num(usdt.get("availEq") or usdt.get("availBal")) if usdt else _num(acct.get("availEq"))
+    acct_info = balances[0] if balances else {}
+    equity = _num(acct_info.get("totalEq"))
+    usdt = next((d for d in acct_info.get("details") or [] if str(d.get("ccy")).upper() == "USDT"), None)
+    avail = _num(usdt.get("availEq") or usdt.get("availBal")) if usdt else _num(acct_info.get("availEq"))
 
     items, total_upnl = [], 0.0
     for p in raw_positions:
@@ -581,12 +612,13 @@ async def okx_overview(req: ExchangeOverviewReq):
         })
 
     upnl_final = round(total_upnl, 2)
-    stats_key = (_db_version, round(equity, 2), upnl_final, datetime.now(TZ).strftime("%Y%m%d%H"), covered_from)
-    if _stats_cache.get("key") == stats_key:
-        stats = _stats_cache["value"]
+    stats_key = (_db_version[acct], round(equity, 2), upnl_final, datetime.now(TZ).strftime("%Y%m%d%H"), covered_from)
+    cached = _stats_cache.get(acct)
+    if cached and cached[0] == stats_key:
+        stats = cached[1]
     else:
         stats = await asyncio.to_thread(build_stats, equity, upnl_final, history, bills, None, covered_from)
-        _stats_cache.update(key=stats_key, value=stats)
+        _stats_cache[acct] = (stats_key, stats)
     return {
         "ok": True,
         "updatedAtText": datetime.now(TZ).strftime("%Y-%m-%d %H:%M:%S"),
