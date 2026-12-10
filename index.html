@@ -985,6 +985,8 @@ button, input, select, textarea { font-family: inherit; }
 .status-lamp.blink { animation: lampBlink 0.8s ease-in-out infinite; }
 .lamp-up { position: relative; top: -3px; }
 .mode-switch:disabled { opacity: 0.7; cursor: default; }
+
+.diag-wrap { max-width: 760px; width: 100%; margin: 0 auto; }
 </style>
 </head>
 <body>
@@ -1030,8 +1032,6 @@ button, input, select, textarea { font-family: inherit; }
     pinned: true
   };
 
-  const GROUP_CHAT_NAME = '集团聊天';
-  const GROUP_ROOM_ID = 'room_group_chat';
   const INITIAL_MAX_CANDLES = 30;
 
   // 周期选项（日 / 周 / 月 / 季）
@@ -1154,9 +1154,9 @@ button, input, select, textarea { font-family: inherit; }
   let exApiShowPlain = { binance: false, okx: false, okx_demo: false, okx_sub: false };
   let exApiTesting = { binance: false, okx: false, okx_demo: false, okx_sub: false };
 
-  const ACC_CACHE_KEY = 'MULTI_AGENT_V8_ACC_CACHE_okx';
-  function saveAccountCache(data) {
-    try { localStorage.setItem(ACC_CACHE_KEY, JSON.stringify(data)); } catch (e) {}
+  const accCacheKey = (ex) => `MULTI_AGENT_V8_ACC_CACHE_${ex}`;
+  function saveAccountCache(ex, data) {
+    try { localStorage.setItem(accCacheKey(ex), JSON.stringify(data)); } catch (e) {}
   }
 
   function saveExchangeKeysLocal() {
@@ -1176,7 +1176,7 @@ button, input, select, textarea { font-family: inherit; }
         });
       } catch (e) {}
     }
-    if (ex === 'okx' || ex === 'binance') await syncExchangeLiveData(ex, true);
+    if (ex === 'okx' || ex === 'okx_demo' || ex === 'binance') await syncExchangeLiveData(ex, true);
   }
 
   async function testExchangeApiConnection(ex) {
@@ -1199,7 +1199,7 @@ button, input, select, textarea { font-family: inherit; }
       if (!res.ok || data.ok === false) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
       exchangeKeys[ex].status = 'green';
       saveExchangeKeysLocal();
-      if (ex === 'okx') await syncExchangeLiveData(ex, true);
+      if (ex === 'okx' || ex === 'okx_demo') await syncExchangeLiveData(ex, true);
       alert(`「${EXCHANGE_TITLES[ex]}」连接成功`);
     } catch (err) {
       exchangeKeys[ex].status = 'yellow';
@@ -1257,7 +1257,7 @@ button, input, select, textarea { font-family: inherit; }
     const emptyP = createEmptyPeriodStats();
     return {
       exchange,
-      label: exchange === 'okx' ? '欧易' : '币安',
+      label: exchange === 'okx' ? '欧易' : (exchange === 'okx_demo' ? '模拟' : '币安'),
       updatedAtText: '--',
       positions: {
         equity: 0,
@@ -1281,8 +1281,10 @@ button, input, select, textarea { font-family: inherit; }
 
   let liveAccountByExchange = {
     binance: createEmptyAccountState('binance'),
-    okx: createEmptyAccountState('okx')
+    okx: createEmptyAccountState('okx'),
+    okx_demo: createEmptyAccountState('okx_demo')
   };
+  const isOkxLike = (ex) => ex === 'okx' || ex === 'okx_demo';
 
   let selectedExchange = 'okx';
   // K线板块：共用一个周期；模式 trend=资金趋势K线 / drawdown=资金回撤K线
@@ -1448,7 +1450,7 @@ button, input, select, textarea { font-family: inherit; }
 
   async function syncExchangeLiveData(exchange, force = false) {
     const cfg = exchangeKeys[exchange] || {};
-    const hasLocalKeys = !!(cfg.apiKey && cfg.apiSecret && (exchange !== 'okx' || cfg.passphrase));
+    const hasLocalKeys = !!(cfg.apiKey && cfg.apiSecret && (!isOkxLike(exchange) || cfg.passphrase));
     const showEmpty = (msg) => {
       const cur = liveAccountByExchange[exchange];
       if (cur && cur.__real) { // 已有（缓存或上次）数据时保留，只提示同步状态
@@ -1462,13 +1464,13 @@ button, input, select, textarea { font-family: inherit; }
       if (exchange === selectedExchange) renderWorkspace();
     };
     // 币安后端暂未接入；欧易即使浏览器没存密钥，也尝试使用服务器上保存的密钥
-    if (exchange !== 'okx' && !hasLocalKeys) { showEmpty(); return; }
+    if (!isOkxLike(exchange) && !hasLocalKeys) { showEmpty(); return; }
     if (!backendCfg.baseUrl) { showEmpty('未配置后端地址'); return; }
     if (syncingAccountStats && !force) return;
 
     syncingAccountStats = true;
     try {
-      const endpoint = exchange === 'okx' ? '/api/exchange/okx/overview' : '/api/exchange/binance/overview';
+      const endpoint = `/api/exchange/${isOkxLike(exchange) ? exchange : 'binance'}/overview`;
       const res = await fetch(`${backendCfg.baseUrl}${endpoint}`, {
         method: 'POST',
         headers: buildBackendHeaders(true),
@@ -1477,7 +1479,7 @@ button, input, select, textarea { font-family: inherit; }
       const data = await res.json().catch(() => ({}));
       if (res.ok && data && data.ok !== false) {
         liveAccountByExchange[exchange] = Object.assign(normalizeRealAccountPayload(exchange, data), { __real: true });
-        if (exchange === 'okx') saveAccountCache(data);
+        if (isOkxLike(exchange)) saveAccountCache(exchange, data);
         resetKlineView();
       } else {
         const detail = typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`;
@@ -2438,6 +2440,7 @@ button, input, select, textarea { font-family: inherit; }
               <div class="acc-exchange-switch">
                 <button type="button" class="acc-switch-btn ${selectedExchange === 'binance' ? 'active' : ''}" onclick="switchAccountExchange('binance')">币安</button>
                 <button type="button" class="acc-switch-btn ${selectedExchange === 'okx' ? 'active' : ''}" onclick="switchAccountExchange('okx')">欧易</button>
+                <button type="button" class="acc-switch-btn ${selectedExchange === 'okx_demo' ? 'active' : ''}" onclick="switchAccountExchange('okx_demo')">模拟</button>
               </div>
               <div class="acc-meta"><span>${escapeHtml(acc.updatedAtText)}</span></div>
             </div>
@@ -2700,6 +2703,50 @@ button, input, select, textarea { font-family: inherit; }
     return headers;
   }
 
+  /* ===================== 监测诊断：单独挂载的 AI 接入配置 ===================== */
+  const DIAG_KEY = 'MULTI_AGENT_V9_DIAGNOSTIC';
+
+  function makeDiagnostic() {
+    const preset = PROVIDER_PRESETS.openai_compat;
+    return {
+      id: 'diagnostic', nickname: '监测诊断', role: '', modelStatus: 'yellow',
+      description: '', systemPrompt: '', skills: [],
+      apiConfig: { provider: 'openai_compat', baseUrl: preset.defaultBaseUrl, apiKey: '', modelId: preset.defaultModelId, temperature: 0.7 }
+    };
+  }
+
+  function normalizeDiagnostic(d) {
+    const base = makeDiagnostic();
+    if (!d || typeof d !== 'object') return base;
+    const a = d.apiConfig || {};
+    return {
+      ...base,
+      modelStatus: d.modelStatus === 'green' ? 'green' : 'yellow',
+      systemPrompt: typeof d.systemPrompt === 'string' ? d.systemPrompt : '',
+      apiConfig: {
+        provider: PROVIDER_PRESETS[a.provider] ? a.provider : 'openai_compat',
+        baseUrl: a.baseUrl || base.apiConfig.baseUrl,
+        apiKey: a.apiKey || '',
+        modelId: a.modelId || base.apiConfig.modelId,
+        temperature: typeof a.temperature === 'number' ? a.temperature : 0.7
+      }
+    };
+  }
+
+  function loadDiagnostic() {
+    try { const raw = localStorage.getItem(DIAG_KEY); if (raw) return normalizeDiagnostic(JSON.parse(raw)); } catch (e) {}
+    return makeDiagnostic();
+  }
+
+  let diagnosticAgent = loadDiagnostic();
+  let isDiagEditing = false;
+  let checkingDiag = false;
+
+  function saveDiagnostic(pushRemote = true) {
+    try { localStorage.setItem(DIAG_KEY, JSON.stringify(diagnosticAgent)); } catch (e) {}
+    if (pushRemote) pushStateToBackend();
+  }
+
   let agentsData = loadAgents();
   let modesData = loadModes();
   let chatRooms = ensureRoomsSynced(loadRooms());
@@ -2707,7 +2754,7 @@ button, input, select, textarea { font-family: inherit; }
   let openGroups = new Set();
   let openTabs = [PINNED_TAB];
   let activeTabKey = PINNED_TAB.key;
-  let currentModeName = GROUP_CHAT_NAME;
+  let currentModeName = '';
 
   let selectedAgentId = agentsData[0].id;
   let activeModeForConfig = modesData[0].name;
@@ -2715,7 +2762,7 @@ button, input, select, textarea { font-family: inherit; }
   let showApiKeyPlain = false;
   let isAgentEditing = false;
 
-  let activeRoomId = GROUP_ROOM_ID;
+  let activeRoomId = chatRooms[0].id;
   let sendingChat = false;
   let toastTimer = null;
 
@@ -2815,33 +2862,32 @@ button, input, select, textarea { font-family: inherit; }
 
   function getNowTime() { return new Date().toTimeString().split(' ')[0]; }
 
+  // 聊天室名称：交易模式1=风—集团，交易模式2=光—集团，其余=「模式名—集团」
+  function roomNameForMode(mode) {
+    if (mode.id === 'mode_preset_1') return '风—集团';
+    if (mode.id === 'mode_preset_2') return '光—集团';
+    return `${mode.name}—集团`;
+  }
+
   function makeRoomForMode(mode) {
+    const name = roomNameForMode(mode);
     return {
       id: `room_${mode.id}`,
-      name: mode.name,
+      name,
       boundModeId: mode.id,
       isGroupChat: false,
-      messages: [{ senderType: 'system', senderName: '系统', text: `${mode.name}已就绪`, time: getNowTime() }]
+      messages: [{ senderType: 'system', senderName: '系统', text: `${name}已就绪`, time: getNowTime() }]
     };
   }
 
   function ensureRoomsSynced(existingRooms) {
-    const rooms = Array.isArray(existingRooms) ? existingRooms.slice() : [];
-    let groupRoom = rooms.find(r => r.isGroupChat || r.id === GROUP_ROOM_ID);
-    if (!groupRoom) {
-      groupRoom = {
-        id: GROUP_ROOM_ID, name: GROUP_CHAT_NAME, boundModeId: null, isGroupChat: true,
-        messages: [{ senderType: 'system', senderName: '系统', text: `${GROUP_CHAT_NAME}已就绪`, time: getNowTime() }]
-      };
-    } else {
-      groupRoom.id = GROUP_ROOM_ID; groupRoom.name = GROUP_CHAT_NAME; groupRoom.isGroupChat = true; groupRoom.boundModeId = null;
-    }
-    const modeRooms = modesData.map(mode => {
+    const rooms = Array.isArray(existingRooms) ? existingRooms : [];
+    // 每个交易模式一个聊天室；旧的「集团聊天」会被丢弃
+    return modesData.map(mode => {
       const found = rooms.find(r => r.boundModeId === mode.id);
-      if (found) { found.name = mode.name; found.isGroupChat = false; return found; }
+      if (found) { found.name = roomNameForMode(mode); found.isGroupChat = false; return found; }
       return makeRoomForMode(mode);
     });
-    return [groupRoom, ...modeRooms];
   }
 
   function loadRooms() {
@@ -2860,7 +2906,7 @@ button, input, select, textarea { font-family: inherit; }
       const res = await fetch(`${backendCfg.baseUrl}/api/state`, {
         method: 'POST',
         headers: buildBackendHeaders(true),
-        body: JSON.stringify({ state: { agents: agentsData, modes: modesData, rooms: chatRooms, selectedAgentId, activeModeForConfig, activeRoomId } })
+        body: JSON.stringify({ state: { agents: agentsData, modes: modesData, rooms: chatRooms, diagnostic: diagnosticAgent, selectedAgentId, activeModeForConfig, activeRoomId } })
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       updateBackendBadge(true, '已连接');
@@ -2878,6 +2924,7 @@ button, input, select, textarea { font-family: inherit; }
       if (remote && typeof remote === 'object') {
         if (Array.isArray(remote.agents) && remote.agents.length > 0) { agentsData = normalizeAgentsList(remote.agents); localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(agentsData)); }
         if (Array.isArray(remote.modes) && remote.modes.length > 0) { modesData = remote.modes.map(normalizeMode); localStorage.setItem(STORAGE_KEYS.MODES, JSON.stringify(modesData)); }
+        if (remote.diagnostic) { diagnosticAgent = normalizeDiagnostic(remote.diagnostic); saveDiagnostic(false); }
         if (Array.isArray(remote.rooms)) { chatRooms = ensureRoomsSynced(remote.rooms); localStorage.setItem(STORAGE_KEYS.ROOMS, JSON.stringify(chatRooms)); }
         else { chatRooms = ensureRoomsSynced(chatRooms); }
         if (remote.selectedAgentId && agentsData.some(a => a.id === remote.selectedAgentId)) selectedAgentId = remote.selectedAgentId;
@@ -2899,10 +2946,9 @@ button, input, select, textarea { font-family: inherit; }
       { name: '行情洞察', icon: '📈', children: ['实时盘口', '资金流向', '链上异动'] },
       { name: '实时聊天', icon: '💬', children: chatRooms.map(r => r.name) },
       { name: '交易模式', icon: '🎛️', children: [...modesData.map(m => m.name), MODE_CREATE] },
-      { name: '模拟交易', icon: '⏪', children: modesData.map(m => m.name) },
       { name: '账户状态', label: '账户总览', icon: '👤', direct: '总览状态', children: [] },
       { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
-      { name: '系统配置', icon: '⚙️', children: ['API密钥', '模型接入', '通知设置'] }
+      { name: '系统配置', icon: '⚙️', children: ['API密钥', '监测诊断', '通知设置'] }
     ];
   }
 
@@ -2916,7 +2962,7 @@ button, input, select, textarea { font-family: inherit; }
   function getRoomByModeId(modeId) { return chatRooms.find(r => r.boundModeId === modeId) || chatRooms[0]; }
 
   function getAllowedAgentsForRoom(room) {
-    if (!room || room.isGroupChat) return agentsData;
+    if (!room) return [];
     const mode = modesData.find(m => m.id === room.boundModeId);
     if (!mode) return [];
     return agentsData.filter(a => mode.agentIds.includes(a.id));
@@ -2926,7 +2972,7 @@ button, input, select, textarea { font-family: inherit; }
     currentModeName = label;
   }
 
-  let lastLiveSig = '';
+  let lastLiveSig = {};
 
   function renderSidebar() {
     const ul = document.getElementById('sidebarMenu');
@@ -2976,7 +3022,7 @@ button, input, select, textarea { font-family: inherit; }
   function openOrFocusTab(category, subItem) {
     const key = `${category}::${subItem}`;
     if (!openTabs.some(t => t.key === key)) {
-      const tabLabel = category === '账户状态' ? '账户总览' : (category === '模拟交易' ? `模拟 ${subItem}` : subItem);
+      const tabLabel = category === '账户状态' ? '账户总览' : subItem;
       openTabs.push({ key, category, subItem, label: tabLabel, pinned: category === '账户状态' });
     }
     activeTabKey = key;
@@ -3187,7 +3233,6 @@ button, input, select, textarea { font-family: inherit; }
   function createNewModeAndRoom() {
     const nameInput = document.getElementById('newModeNameInput');
     const rawName = (nameInput && nameInput.value.trim()) || nextModeName(modesData);
-    if (rawName === GROUP_CHAT_NAME) { alert('名称不可用'); return; }
     if (modesData.some(m => m.name === rawName)) { alert(`「${rawName}」已存在`); return; }
 
     const checkedIds = Array.from(document.querySelectorAll('.new-mode-agent-cb:checked')).map(el => el.value);
@@ -3280,6 +3325,11 @@ button, input, select, textarea { font-family: inherit; }
 
     if (tab.category === '系统配置' && tab.subItem === 'API密钥') {
       ws.innerHTML = renderExchangeApiKeysWorkspace();
+      return;
+    }
+
+    if (tab.category === '系统配置' && tab.subItem === '监测诊断') {
+      ws.innerHTML = renderDiagnosticWorkspace();
       return;
     }
 
@@ -3400,6 +3450,84 @@ button, input, select, textarea { font-family: inherit; }
     `;
   }
 
+  function renderDiagnosticWorkspace() {
+    const d = diagnosticAgent, api = d.apiConfig;
+    const dis = isDiagEditing ? '' : 'disabled';
+    const on = d.modelStatus === 'green';
+    return `
+      <div class="diag-wrap">
+        <div class="agent-config-panel">
+          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #1e2d3d;padding-bottom:8px;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:14.5px;color:#f8fafc;">监测诊断</strong>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              ${isDiagEditing ? `<button class="btn btn-primary" onclick="saveDiagEdit()">保存</button><button class="btn" onclick="cancelDiagEdit()">取消</button>` : `<button class="btn btn-warn" onclick="startDiagEdit()">编辑</button>`}
+            </div>
+          </div>
+
+          <div class="config-grid">
+            <div class="form-group"><label class="form-label">Temperature</label><input class="form-input" type="number" step="0.1" min="0" max="2" value="${api.temperature}" ${dis} oninput="updateDiagApi('temperature', Number(this.value))"></div>
+          </div>
+
+          <div class="section-box">
+            <div class="section-title">
+              <span>模型接口</span>
+              <span class="model-status-indicator">
+                <button type="button" class="mode-switch ${on ? 'on' : ''}" onclick="toggleDiagConnection()" ${checkingDiag ? 'disabled' : ''}><span class="knob"></span><span class="txt">${on ? '开启' : '关闭'}</span></button>
+                <span class="status-lamp lamp-up ${on ? 'green' : 'yellow'} ${checkingDiag ? 'blink' : ''}"></span>
+              </span>
+            </div>
+            <div class="config-grid">
+              <div class="form-group">
+                <label class="form-label">接口类型</label>
+                <select class="form-select" ${dis} onchange="onDiagProviderChange(this.value)">
+                  ${Object.entries(PROVIDER_PRESETS).map(([k, v]) => `<option value="${k}" ${api.provider === k ? 'selected' : ''}>${escapeHtml(v.label)}</option>`).join('')}
+                </select>
+              </div>
+              <div class="form-group"><label class="form-label">Model ID</label><input class="form-input" value="${escapeHtml(api.modelId)}" ${dis} oninput="updateDiagApi('modelId', this.value)"></div>
+            </div>
+            <div class="config-grid">
+              <div class="form-group"><label class="form-label">Base URL</label><input class="form-input" value="${escapeHtml(api.baseUrl)}" ${dis} oninput="updateDiagApi('baseUrl', this.value)"></div>
+              <div class="form-group">
+                <label class="form-label">API Key <span style="margin-left:6px;color:#38bdf8;cursor:pointer;" onclick="toggleKeyVisibility()">${showApiKeyPlain ? '隐藏' : '显示'}</span></label>
+                <input class="form-input" type="${showApiKeyPlain ? 'text' : 'password'}" value="${escapeHtml(api.apiKey)}" ${dis} oninput="updateDiagApi('apiKey', this.value)">
+              </div>
+            </div>
+          </div>
+
+          <div class="form-group"><label class="form-label">提示词</label><textarea class="form-textarea prompt-textarea" ${dis} oninput="updateDiagPrompt(this.value)">${escapeHtml(d.systemPrompt)}</textarea></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function startDiagEdit() { isDiagEditing = true; renderWorkspace(); }
+  function cancelDiagEdit() { isDiagEditing = false; diagnosticAgent = loadDiagnostic(); renderWorkspace(); }
+  async function saveDiagEdit() {
+    if (!isDiagEditing) return;
+    isDiagEditing = false; saveDiagnostic(false); renderWorkspace();
+    try { await pushStateToBackend(); } catch (e) {}
+  }
+  function updateDiagApi(field, val) { if (!isDiagEditing) return; diagnosticAgent.apiConfig[field] = val; diagnosticAgent.modelStatus = 'yellow'; }
+  function updateDiagPrompt(val) { if (isDiagEditing) diagnosticAgent.systemPrompt = val; }
+  function onDiagProviderChange(newProvider) {
+    if (!isDiagEditing) return;
+    const preset = PROVIDER_PRESETS[newProvider] || PROVIDER_PRESETS.openai_compat;
+    Object.assign(diagnosticAgent.apiConfig, { provider: newProvider, baseUrl: preset.defaultBaseUrl, modelId: preset.defaultModelId });
+    diagnosticAgent.modelStatus = 'yellow';
+    renderWorkspace();
+  }
+  // 开启：真实连接一次，成功才变为开启；已开启时点击立即关闭
+  async function toggleDiagConnection() {
+    if (checkingDiag) return;
+    if (diagnosticAgent.modelStatus === 'green') {
+      diagnosticAgent.modelStatus = 'yellow'; saveDiagnostic(); renderWorkspace(); return;
+    }
+    checkingDiag = true; renderWorkspace();
+    try { await callSingleAgent(diagnosticAgent, 'OK', 16); diagnosticAgent.modelStatus = 'green'; }
+    catch (err) { diagnosticAgent.modelStatus = 'yellow'; showCenterFailureToast(diagnosticAgent, err); }
+    finally { checkingDiag = false; saveDiagnostic(); renderWorkspace(); }
+  }
+
   function selectAgent(id) { selectedAgentId = id; isAgentEditing = false; renderWorkspace(); }
   function updateAgent(field, val) { if (!isAgentEditing) return; getSelectedAgent()[field] = val; try { localStorage.setItem(STORAGE_KEYS.AGENTS, JSON.stringify(agentsData)); } catch (e) {} }
   // 开启：真实连接一次模型，成功才变为开启；已开启时点击立即关闭
@@ -3449,15 +3577,16 @@ button, input, select, textarea { font-family: inherit; }
   if (playBtn) playBtn.addEventListener('click', () => { playBtn.innerText = playBtn.innerText === '▶' ? '❚❚' : '▶'; });
 
   // 先用上次缓存的账户数据立刻显示，后台再刷新到最新
-  try {
-    const cachedRaw = localStorage.getItem(ACC_CACHE_KEY);
-    if (cachedRaw) {
-      const cachedData = JSON.parse(cachedRaw);
-      const cachedState = normalizeRealAccountPayload('okx', cachedData);
-      liveAccountByExchange.okx = Object.assign(cachedState, { __real: true });
-      lastLiveSig = JSON.stringify([cachedState.positions, cachedState.stats]);
-    }
-  } catch (e) {}
+  ['okx', 'okx_demo'].forEach(ex => {
+    try {
+      const cachedRaw = localStorage.getItem(accCacheKey(ex));
+      if (cachedRaw) {
+        const cachedState = normalizeRealAccountPayload(ex, JSON.parse(cachedRaw));
+        liveAccountByExchange[ex] = Object.assign(cachedState, { __real: true });
+        lastLiveSig[ex] = JSON.stringify([cachedState.positions, cachedState.stats]);
+      }
+    } catch (e) {}
+  });
 
   renderSidebar();
   renderTopTabs();
@@ -3525,30 +3654,32 @@ button, input, select, textarea { font-family: inherit; }
 
   async function silentRefreshAccount() {
     if (document.hidden || liveSyncBusy || syncingAccountStats) return;
-    if (selectedExchange !== 'okx' || !backendCfg.baseUrl) return;
+    const ex = selectedExchange;
+    if (!isOkxLike(ex) || !backendCfg.baseUrl) return;
     const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
     if (tab.category !== '账户状态') return;
     liveSyncBusy = true;
     try {
-      const cfg = exchangeKeys.okx || {};
+      const cfg = exchangeKeys[ex] || {};
       const hasKeys = !!(cfg.apiKey && cfg.apiSecret && cfg.passphrase);
-      const res = await fetch(`${backendCfg.baseUrl}/api/exchange/okx/overview`, {
+      const res = await fetch(`${backendCfg.baseUrl}/api/exchange/${ex}/overview`, {
         method: 'POST',
         headers: buildBackendHeaders(true),
-        body: JSON.stringify(hasKeys ? { exchange: 'okx', config: cfg } : { exchange: 'okx' })
+        body: JSON.stringify(hasKeys ? { exchange: ex, config: cfg } : { exchange: ex })
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data || data.ok === false) return; // 出错时保留当前画面，下次再试
-      const next = normalizeRealAccountPayload('okx', data);
+      if (ex !== selectedExchange) return; // 请求期间已切换账户，丢弃
+      const next = normalizeRealAccountPayload(ex, data);
       const sig = JSON.stringify([next.positions, next.stats]);
-      if (sig === lastLiveSig) {
+      if (sig === lastLiveSig[ex]) {
         document.querySelectorAll('.acc-meta > span').forEach(el => { el.textContent = next.updatedAtText; });
         return;
       }
       if (isUserInteractingWithAccount()) return; // 操作中不打断，下次再刷新画面
-      lastLiveSig = sig;
-      saveAccountCache(data);
-      liveAccountByExchange.okx = Object.assign(next, { __real: true });
+      lastLiveSig[ex] = sig;
+      saveAccountCache(ex, data);
+      liveAccountByExchange[ex] = Object.assign(next, { __real: true });
       renderWorkspace();
     } catch (e) {
       // 网络波动忽略
