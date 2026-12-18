@@ -6,7 +6,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException
@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from contextlib import asynccontextmanager
 
+import tools as tools_mod
 from exchange_routes import BACKEND_TOKEN, require_token, router as exchange_router, start_background, stop_background
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,7 +36,7 @@ async def lifespan(_app: FastAPI):
     await stop_background()
 
 
-app = FastAPI(title="Multi-Agent Backend Relay", version="1.2.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Agent Backend Relay", version="1.3.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -58,6 +59,9 @@ class ChatRequest(BaseModel):
     systemPrompt: str = ""
     temperature: float = 0.7
     maxTokens: int = 350
+    agentName: str = ""
+    modeName: str = ""
+    tools: List[str] = []
 
 
 @app.get("/api/health")
@@ -136,7 +140,53 @@ async def post_json(client: httpx.AsyncClient, url: str, headers: Dict[str, str]
     raise HTTPException(status_code=502, detail="上游暂时不可用")
 
 
-async def forward_chat(req: ChatRequest) -> str:
+async def call_model(client: httpx.AsyncClient, req: ChatRequest, provider: str, base_url: str, api_key: str,
+                     model_id: str, system_text: str, messages: List[Dict[str, str]]) -> str:
+    """向模型发一轮对话（messages 为 user / assistant 交替）"""
+    if provider == "anthropic":
+        if base_url.endswith("/messages"):
+            url = base_url
+        elif base_url.endswith("/v1"):
+            url = f"{base_url}/messages"
+        else:
+            url = f"{base_url}/v1/messages"
+        body: Dict[str, Any] = {"model": model_id, "max_tokens": req.maxTokens, "temperature": req.temperature, "messages": messages}
+        if system_text:
+            body["system"] = system_text
+        data = await post_json(client, url, {"x-api-key": api_key, "anthropic-version": "2023-06-01"}, body)
+        parts = [i.get("text", "") for i in (data.get("content") or []) if isinstance(i, dict)]
+        return "\n".join(p for p in parts if p)
+
+    if provider == "gemini":
+        if "/" in model_id or ":" in model_id:
+            raise HTTPException(status_code=400, detail="Gemini Model ID 无效")
+        if not base_url.endswith(("/v1beta", "/v1")):
+            base_url = f"{base_url}/v1beta"
+        gen: Dict[str, Any] = {"temperature": req.temperature, "maxOutputTokens": req.maxTokens}
+        if "2.5-flash" in model_id:
+            gen["thinkingConfig"] = {"thinkingBudget": 0}
+        contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]} for m in messages]
+        body = {"contents": contents, "generationConfig": gen}
+        if system_text:
+            body["systemInstruction"] = {"parts": [{"text": system_text}]}
+        # Key 放请求头，不拼在网址里，避免进日志
+        data = await post_json(client, f"{base_url}/models/{model_id}:generateContent", {"x-goog-api-key": api_key}, body)
+        cands = data.get("candidates") or [{}]
+        parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
+        return "\n".join(p["text"] for p in parts if isinstance(p, dict) and p.get("text"))
+
+    url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"}
+    if provider == "openrouter":
+        headers["HTTP-Referer"] = "https://xvx200000000.github.io"
+    msgs = ([{"role": "system", "content": system_text}] if system_text else []) + messages
+    data = await post_json(client, url, headers,
+                           {"model": model_id, "temperature": req.temperature, "max_tokens": req.maxTokens, "messages": msgs})
+    choices = data.get("choices") or [{}]
+    return ((choices[0] or {}).get("message") or {}).get("content") or ""
+
+
+async def forward_chat(req: ChatRequest) -> Dict[str, Any]:
     api_key = req.apiKey.strip()
     # 保留 / 和 :，否则 OpenRouter 的 "厂商/模型:版本" 会被改坏
     model_id = re.sub(r"[^a-zA-Z0-9._:/@-]", "", req.modelId.strip().removeprefix("models/"))
@@ -151,67 +201,38 @@ async def forward_chat(req: ChatRequest) -> str:
     provider = (req.provider or "openai_compat").strip().lower()
     system_text = req.systemPrompt.strip()
 
+    # 只有 Agent 勾选了工具，且全局权限允许，才会启用
+    tool_names = tools_mod.enabled_tool_names(req.tools)
+    if tool_names:
+        system_text = (system_text + "\n\n" + tools_mod.tool_instructions(tool_names)).strip()
+
+    messages: List[Dict[str, str]] = [{"role": "user", "content": req.userText}]
+    used = 0
+    reply = ""
     async with httpx.AsyncClient(timeout=REQUEST_TIMEOUT) as client:
-        if provider == "anthropic":
-            if base_url.endswith("/messages"):
-                url = base_url
-            elif base_url.endswith("/v1"):
-                url = f"{base_url}/messages"
-            else:
-                url = f"{base_url}/v1/messages"
-            body: Dict[str, Any] = {
-                "model": model_id,
-                "max_tokens": req.maxTokens,
-                "temperature": req.temperature,
-                "messages": [{"role": "user", "content": req.userText}],
-            }
-            if system_text:
-                body["system"] = system_text
-            data = await post_json(client, url, {"x-api-key": api_key, "anthropic-version": "2023-06-01"}, body)
-            parts = [i.get("text", "") for i in (data.get("content") or []) if isinstance(i, dict)]
-            reply = "\n".join(p for p in parts if p)
+        for step in range(tools_mod.MAX_TOOL_STEPS + 1):
+            reply = await call_model(client, req, provider, base_url, api_key, model_id, system_text, messages)
+            call = tools_mod.parse_tool_call(reply) if tool_names and step < tools_mod.MAX_TOOL_STEPS else None
+            if not call:
+                break
+            used += 1
+            result = await tools_mod.run_tool(call, req.agentName, req.modeName, tool_names)
+            tail = "请基于以上结果继续；资料足够就直接给出最终回答。"
+            if step + 1 >= tools_mod.MAX_TOOL_STEPS:
+                tail = "工具调用次数已用完，不要再调用工具，请直接给出最终回答。"
+            messages += [{"role": "assistant", "content": reply}, {"role": "user", "content": f"{result}\n\n{tail}"}]
 
-        elif provider == "gemini":
-            if "/" in model_id or ":" in model_id:
-                raise HTTPException(status_code=400, detail="Gemini Model ID 无效")
-            if not base_url.endswith(("/v1beta", "/v1")):
-                base_url = f"{base_url}/v1beta"
-            gen: Dict[str, Any] = {"temperature": req.temperature, "maxOutputTokens": req.maxTokens}
-            if "2.5-flash" in model_id:
-                gen["thinkingConfig"] = {"thinkingBudget": 0}
-            body = {"contents": [{"role": "user", "parts": [{"text": req.userText}]}], "generationConfig": gen}
-            if system_text:
-                body["systemInstruction"] = {"parts": [{"text": system_text}]}
-            # Key 放请求头，不拼在网址里，避免进日志
-            data = await post_json(
-                client, f"{base_url}/models/{model_id}:generateContent", {"x-goog-api-key": api_key}, body
-            )
-            cands = data.get("candidates") or [{}]
-            parts = ((cands[0] or {}).get("content") or {}).get("parts") or []
-            reply = "\n".join(p["text"] for p in parts if isinstance(p, dict) and p.get("text"))
-
-        else:
-            url = base_url if base_url.endswith("/chat/completions") else f"{base_url}/chat/completions"
-            headers = {"Authorization": f"Bearer {api_key}"}
-            if provider == "openrouter":
-                headers["HTTP-Referer"] = "https://xvx200000000.github.io"
-            messages = [{"role": "system", "content": system_text}] if system_text else []
-            messages.append({"role": "user", "content": req.userText})
-            data = await post_json(
-                client, url, headers,
-                {"model": model_id, "temperature": req.temperature, "max_tokens": req.maxTokens, "messages": messages},
-            )
-            choices = data.get("choices") or [{}]
-            reply = ((choices[0] or {}).get("message") or {}).get("content") or ""
-
+    reply = tools_mod.strip_tool_blocks(reply) if tool_names else reply
     if not reply:
         raise HTTPException(status_code=502, detail="模型没有返回文本内容（可尝试调大 maxTokens）")
-    return reply
+    return {"reply": reply, "toolCalls": used}
 
 
 @app.post("/api/chat", dependencies=[Depends(require_token)])
 async def chat(req: ChatRequest) -> Dict[str, Any]:
-    return {"ok": True, "reply": await forward_chat(req)}
+    result = await forward_chat(req)
+    return {"ok": True, "reply": result["reply"], "toolCalls": result["toolCalls"]}
 
 
 app.include_router(exchange_router)
+app.include_router(tools_mod.router)
