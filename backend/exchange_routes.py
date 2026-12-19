@@ -120,6 +120,49 @@ async def _okx_get(client: httpx.AsyncClient, path: str, cfg: Dict[str, str], de
     raise HTTPException(status_code=429, detail="OKX 限流，请稍后再试")
 
 
+async def _okx_post(client: httpx.AsyncClient, path: str, body: Dict[str, Any], cfg: Dict[str, str], demo: bool = False) -> List[Dict[str, Any]]:
+    """签名的 POST 请求（仅风控平仓使用）。只在确定没发出去时重试，避免重复操作。"""
+    payload = json.dumps(body, separators=(",", ":"))
+    for attempt in range(3):
+        ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+        sign = base64.b64encode(
+            hmac.new(cfg["apiSecret"].encode(), f"{ts}POST{path}{payload}".encode(), hashlib.sha256).digest()
+        ).decode()
+        headers = {
+            "OK-ACCESS-KEY": cfg["apiKey"],
+            "OK-ACCESS-SIGN": sign,
+            "OK-ACCESS-TIMESTAMP": ts,
+            "OK-ACCESS-PASSPHRASE": cfg["passphrase"],
+            "Content-Type": "application/json",
+        }
+        if demo:
+            headers["x-simulated-trading"] = "1"
+        try:
+            resp = await client.post(f"{OKX_BASE_URL}{path}", headers=headers, content=payload, timeout=15.0)
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if attempt < 2:
+                await asyncio.sleep(1.0 * (attempt + 1))
+                continue
+            raise HTTPException(status_code=502, detail=f"无法访问 OKX: {type(exc).__name__}")
+        except httpx.RequestError as exc:
+            raise HTTPException(status_code=502, detail=f"请求结果未知: {type(exc).__name__}")
+        try:
+            data = resp.json()
+        except ValueError:
+            raise HTTPException(status_code=502, detail=f"OKX 返回异常 (HTTP {resp.status_code})")
+        if resp.status_code == 429 and attempt < 2:
+            await asyncio.sleep(1.5)
+            continue
+        if resp.status_code != 200 or str(data.get("code")) != "0":
+            detail = data.get("msg") or ""
+            for item in data.get("data") or []:
+                if isinstance(item, dict) and item.get("sMsg"):
+                    detail = item["sMsg"]
+            raise HTTPException(status_code=400, detail=f"OKX 拒绝: {detail or resp.status_code}")
+        return data.get("data") or []
+    raise HTTPException(status_code=429, detail="OKX 限流")
+
+
 # ---------------- 永久存储（SQLite，按账户分开保存）----------------
 ACCOUNTS = ("okx", "okx_demo", "okx_sub")  # 实盘 / 模拟盘 / 子账户，各自独立的历史数据
 _db_lock = threading.Lock()
