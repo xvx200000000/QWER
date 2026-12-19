@@ -1017,6 +1017,30 @@ button, input, select, textarea { font-family: inherit; }
 .tlog-st.denied { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
 .tlog-in { margin-top: 4px; font-size: 12.5px; color: #cbd5e1; word-break: break-all; }
 .tlog-detail { margin-top: 2px; font-size: 11.5px; color: #64748b; }
+
+/* 风控 */
+.status-badge.risk-badge { border-color: #f59e0b; color: #fcd34d; }
+.status-badge.risk-badge.bad { border-color: #ef4444; color: #fca5a5; background: rgba(239, 68, 68, 0.12); }
+.risk-pill { padding: 3px 10px; border-radius: 999px; font-size: 11.5px; border: 1px solid #f59e0b; color: #fcd34d; background: rgba(245, 158, 11, 0.12); cursor: pointer; }
+.risk-pill.halted { border-color: #ef4444; color: #fca5a5; background: rgba(239, 68, 68, 0.14); }
+.risk-mode { padding: 10px 0; border-bottom: 1px solid #16253a; }
+.risk-mode-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #e2e8f0; }
+.risk-mode-top .btn { margin-left: auto; }
+.risk-state { padding: 2px 10px; border-radius: 999px; font-size: 11.5px; }
+.risk-state.ok { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; }
+.risk-state.warn { background: rgba(245, 158, 11, 0.15); color: #fcd34d; }
+.risk-state.bad { background: rgba(239, 68, 68, 0.15); color: #fca5a5; }
+.risk-state.gray { background: rgba(100, 116, 139, 0.2); color: #94a3b8; }
+.risk-reason { margin-top: 6px; font-size: 12.5px; color: #fca5a5; white-space: pre-wrap; word-break: break-all; }
+.rnote { padding: 10px 12px; margin-top: 8px; border-radius: 8px; border-left: 3px solid #64748b; background: #0b131e; }
+.rnote.critical { border-left-color: #ef4444; }
+.rnote.warn { border-left-color: #f59e0b; }
+.rnote.info { border-left-color: #38bdf8; }
+.rnote-top { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #f1f5f9; }
+.rnote-level { font-size: 11px; color: #94a3b8; }
+.rnote-new { background: #ef4444; color: #fff; font-size: 10.5px; padding: 0 6px; border-radius: 999px; }
+.rnote-meta { margin-top: 2px; font-size: 11.5px; color: #64748b; }
+.rnote-msg { margin-top: 6px; font-size: 12.5px; color: #cbd5e1; white-space: pre-wrap; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -1039,6 +1063,9 @@ button, input, select, textarea { font-family: inherit; }
       </div>
 
       <div class="status-group">
+        <div class="status-badge risk-badge" id="riskBadge" style="display:none;cursor:pointer;" onclick="onSelectSubItem('系统配置', '通知设置')">
+          <span class="dot"></span><span id="riskBadgeText"></span>
+        </div>
         <div class="status-badge" id="backendBadge" style="cursor:pointer;" onclick="openBackendConfigPrompt()">
           <span class="dot"></span><span id="backendBadgeText">已连接</span>
         </div>
@@ -3272,13 +3299,16 @@ button, input, select, textarea { font-family: inherit; }
         temperature: typeof api.temperature === 'number' ? api.temperature : 0.7, maxTokens,
         agentName: agent.nickname || '',
         modeName: (modesData.find(m => m.id === agent.modeId) || {}).name || '',
+        modeId: agent.modeId || '',
         tools: useTools && Array.isArray(agent.tools) ? agent.tools : []
       })
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.ok === false) throw new Error(data.detail || data.message || `HTTP ${res.status}`);
     updateBackendBadge(true, '已连接');
-    return data.reply || JSON.stringify(data);
+    const riskNote = data.risk && data.risk.summary ? `\n\n【风控】${data.risk.summary}` : '';
+    if (data.risk) setTimeout(() => pollRisk(true), 300);  // 风控状态可能变化，马上刷新
+    return (data.reply || JSON.stringify(data)) + riskNote;
   }
 
   async function sendChatMessage(isMock) {
@@ -3447,6 +3477,12 @@ button, input, select, textarea { font-family: inherit; }
       return;
     }
 
+    if (tab.category === '系统配置' && tab.subItem === '通知设置') {
+      if (!riskUi.loaded && !riskUi.loading) loadRiskAll();
+      ws.innerHTML = renderRiskWorkspace();
+      return;
+    }
+
     if (tab.category === '系统配置' && tab.subItem === '工具') {
       if (!toolsState.loaded && !toolsState.loading) loadToolsAll();
       ws.innerHTML = renderToolsWorkspace();
@@ -3483,7 +3519,7 @@ button, input, select, textarea { font-family: inherit; }
             <div class="agent-list-panel">
               <div class="mode-head">
                 <button type="button" class="mode-switch ${currentMode.enabled ? 'on' : ''}" onclick="toggleModeEnabled('${currentMode.id}')"><span class="knob"></span><span class="txt">${currentMode.enabled ? '开启' : '关闭'}</span></button>
-                <button type="button" class="btn acct-btn" onclick="openAccountPicker('${currentMode.id}')"><span>交易账户</span>${currentMode.accountId ? `<small>${escapeHtml(EXCHANGE_SHORT[currentMode.accountId])}</small>` : ''}</button>
+                <button type="button" class="btn acct-btn" onclick="openAccountPicker('${currentMode.id}')"><span>交易账户</span>${currentMode.accountId ? `<small>${escapeHtml(EXCHANGE_SHORT[currentMode.accountId])}</small>` : ''}</button>${riskPillHtml(currentMode.id)}
               </div>
               <button type="button" class="btn add-agent-btn" onclick="addAgent()">+ 添加</button>
             </div>
@@ -3519,7 +3555,7 @@ button, input, select, textarea { font-family: inherit; }
           <div class="agent-list-panel">
             <div class="mode-head">
               <button type="button" class="mode-switch ${modeOn ? 'on' : ''}" onclick="toggleModeEnabled('${currentMode.id}')" aria-pressed="${modeOn}"><span class="knob"></span><span class="txt">${modeOn ? '开启' : '关闭'}</span></button>
-              <button type="button" class="btn acct-btn" onclick="openAccountPicker('${currentMode.id}')"><span>交易账户</span>${currentMode.accountId ? `<small>${escapeHtml(EXCHANGE_SHORT[currentMode.accountId])}</small>` : ''}</button>
+              <button type="button" class="btn acct-btn" onclick="openAccountPicker('${currentMode.id}')"><span>交易账户</span>${currentMode.accountId ? `<small>${escapeHtml(EXCHANGE_SHORT[currentMode.accountId])}</small>` : ''}</button>${riskPillHtml(currentMode.id)}
             </div>
             ${cards}
             <button type="button" class="btn add-agent-btn" onclick="addAgent()">+ 添加</button>
@@ -3594,6 +3630,158 @@ button, input, select, textarea { font-family: inherit; }
         <div class="wf-box" style="grid-template-columns: 1fr 1fr;"><div class="wf-sub"></div><div class="wf-sub"></div></div>
       </div>
     `;
+  }
+
+  /* ===================== 风控 / 通知设置 ===================== */
+  const riskUi = { status: null, notes: [], loaded: false, loading: false, error: '', sig: '' };
+  const RISK_STATE_CLASS = { running: 'ok', paused: 'warn', halted: 'bad', blocked: 'gray', off: 'gray' };
+
+  async function riskApi(path, method = 'GET', body) {
+    if (!backendCfg.baseUrl) throw new Error('未配置后端地址');
+    const res = await fetch(`${backendCfg.baseUrl}/api/risk${path}`, {
+      method, headers: buildBackendHeaders(method !== 'GET'), body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`);
+    return data;
+  }
+
+  const isRiskTabActive = () => {
+    const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
+    return tab.category === '系统配置' && tab.subItem === '通知设置';
+  };
+
+  function riskPillHtml(modeId) {
+    const m = riskUi.status && riskUi.status.modes.find(x => x.id === modeId);
+    const bad = m && (m.state === 'halted' || m.state === 'paused');
+    return `<button type="button" class="risk-pill ${bad ? m.state : ''}" data-mode="${modeId}" style="${bad ? '' : 'display:none;'}" onclick="onSelectSubItem('系统配置', '通知设置')">${bad ? (m.state === 'halted' ? '⛔ 风控已停止' : '⏸ 新交易已暂停') : ''}</button>`;
+  }
+
+  function updateRiskPills() {
+    document.querySelectorAll('.risk-pill[data-mode]').forEach(el => {
+      const m = riskUi.status && riskUi.status.modes.find(x => x.id === el.dataset.mode);
+      const bad = m && (m.state === 'halted' || m.state === 'paused');
+      el.className = `risk-pill ${bad ? m.state : ''}`;
+      el.style.display = bad ? '' : 'none';
+      el.textContent = bad ? (m.state === 'halted' ? '⛔ 风控已停止' : '⏸ 新交易已暂停') : '';
+    });
+  }
+
+  function updateRiskBadge() {
+    const el = document.getElementById('riskBadge');
+    if (!el) return;
+    const modes = (riskUi.status && riskUi.status.modes) || [];
+    const halted = modes.filter(m => m.state === 'halted').length;
+    const paused = modes.filter(m => m.state === 'paused').length;
+    const unread = riskUi.status ? riskUi.status.unread : 0;
+    let text = '';
+    if (halted) text = `风控已停止${halted > 1 ? ` ×${halted}` : ''}`;
+    else if (paused) text = '新交易已暂停';
+    else if (unread > 0) text = `风控通知 ${unread}`;
+    el.style.display = text ? '' : 'none';
+    el.className = `status-badge risk-badge ${halted ? 'bad' : 'warn'}`;
+    const t = document.getElementById('riskBadgeText');
+    if (t) t.textContent = text;
+  }
+
+  async function loadRiskNotes() {
+    const d = await riskApi('/notifications?limit=100');
+    riskUi.notes = d.notifications;
+    if (riskUi.status && riskUi.status.unread > 0) {  // 打开页面即视为已读；本次仍用「新」标记显示
+      riskApi('/notifications/read', 'POST').then(() => { if (riskUi.status) riskUi.status.unread = 0; updateRiskBadge(); }).catch(() => {});
+    }
+  }
+
+  async function loadRiskAll() {
+    if (riskUi.loading) return;
+    riskUi.loading = true; riskUi.error = '';
+    try {
+      riskUi.status = await riskApi('/status');
+      await loadRiskNotes();
+      riskUi.loaded = true;
+    } catch (e) { riskUi.error = e.message; }
+    finally { riskUi.loading = false; updateRiskBadge(); updateRiskPills(); if (isRiskTabActive()) renderWorkspace(); }
+  }
+
+  async function pollRisk(force = false) {
+    if (!backendCfg.baseUrl || (document.hidden && !force)) return;
+    try {
+      const st = await riskApi('/status');
+      const old = riskUi.sig;
+      riskUi.status = st;
+      riskUi.sig = JSON.stringify([st.modes.map(m => [m.id, m.state, m.reason, m.lossPct, m.streak, m.equity]), st.unread, st.feeds.market.ok, Object.values(st.feeds.accounts).map(a => a.ok)]);
+      updateRiskBadge(); updateRiskPills();
+      if (isRiskTabActive() && riskUi.loaded && riskUi.sig !== old) { await loadRiskNotes(); renderWorkspace(); }
+    } catch (e) { /* 后端暂时连不上时忽略 */ }
+  }
+
+  async function resumeRiskMode(modeId, name) {
+    if (!confirm(`确认恢复「${name}」的运行？\n本金基准将按恢复时的账户权益重新计算，连亏次数重新统计。\n请先确认触发原因已经处理。`)) return;
+    try { await riskApi('/resume', 'POST', { modeId }); await pollRisk(true); await loadRiskNotes(); renderWorkspace(); }
+    catch (e) { alert(`恢复失败：${e.message}`); }
+  }
+  async function clearRiskNotes() {
+    if (!confirm('清空全部通知消息？')) return;
+    try { await riskApi('/notifications/clear', 'POST'); riskUi.notes = []; renderWorkspace(); } catch (e) { alert(`失败：${e.message}`); }
+  }
+
+  function renderRiskWorkspace() {
+    const st = riskUi.status;
+    if (!st) {
+      return `<div class="tools-wrap"><div class="section-box">${riskUi.error
+        ? `<div style="color:#fca5a5;font-size:13px;margin-bottom:8px;">加载失败：${escapeHtml(riskUi.error)}<br><span style="color:#64748b;font-size:12px;">如果提示 404，说明后端还没有更新 risk.py 或还没重启。</span></div><button class="btn" onclick="riskUi.loaded=false;loadRiskAll()">重试</button>`
+        : '<div style="color:#94a3b8;font-size:13px;">加载中…</div>'}</div></div>`;
+    }
+    const c = st.config, f = st.feeds;
+    const lamp = (ok) => `<span class="status-lamp ${ok ? 'green' : 'red'}"></span>`;
+    const feedRows = [`<div class="status-row">${lamp(f.market.ok)}<div><div class="perm-title">行情连接</div><div class="perm-desc">${f.market.ok ? '正常' : '已中断'}（${f.market.ageSec} 秒前更新；超过 ${c.marketTimeoutSec} 秒视为中断）</div></div></div>`]
+      .concat(Object.entries(f.accounts).map(([a, v]) => `<div class="status-row">${lamp(v.ok)}<div><div class="perm-title">账户数据 · ${escapeHtml(EXCHANGE_SHORT[a] || a)}</div><div class="perm-desc">${v.ok ? '正常' : '已中断'}${v.ageSec == null ? '' : `（${v.ageSec} 秒前更新）`}</div></div></div>`)).join('');
+
+    const modeCards = st.modes.length ? st.modes.map(m => {
+      const cls = RISK_STATE_CLASS[m.state] || 'gray';
+      const detail = m.state === 'running'
+        ? `<div class="perm-desc">本金基准 ${m.baseEquity} · 当前权益 ${m.equity == null ? '--' : Number(m.equity).toFixed(2)} · 亏损 ${m.lossPct == null ? '--' : m.lossPct + '%'} / ${c.maxLossPct}% · 连亏 ${m.streak} / ${c.maxConsecLosses} 次</div>`
+        : (m.reason ? `<div class="risk-reason">${escapeHtml(m.reason)}</div>` : '');
+      const resume = (m.state === 'halted' || m.state === 'paused') ? `<button class="btn btn-primary" onclick="resumeRiskMode('${m.id}', '${escapeHtml(m.name)}')">恢复运行</button>` : '';
+      return `<div class="risk-mode"><div class="risk-mode-top"><b>${escapeHtml(m.name)}</b><span class="risk-state ${cls}">${escapeHtml(m.stateText)}</span><span class="perm-desc">${m.accountId ? '账户：' + escapeHtml(EXCHANGE_SHORT[m.accountId] || m.accountId) : '未选择交易账户'}${m.enabled ? '' : ' · 开关关闭'}</span>${resume}</div>${detail}</div>`;
+    }).join('') : '<div style="color:#64748b;font-size:12.5px;">还没有交易模式</div>';
+
+    const rules = [
+      ['1', '单笔最大杠杆', `≤ ${c.maxLeverage}x`],
+      ['2', '单笔最大仓位', `保证金 ≤ 当前权益的 ${(c.maxPositionFrac * 100).toFixed(0)}%`],
+      ['3', '最大连亏次数', `连续亏损平仓达到 ${c.maxConsecLosses} 次 → 停止运行`],
+      ['4', '本金亏损止损', `权益较本金基准亏损 ≥ ${c.maxLossPct}% → ${c.autoClose ? '立即市价平仓并' : ''}停止运行`],
+      ['5', '行情数据中断', `行情超过 ${c.marketTimeoutSec} 秒没有更新（账户数据超过 ${c.accountTimeoutSec} 秒同理）→ 停止运行，并提示「行情连接已中断」`],
+      ['6', 'Agent 输出异常', '交易指令格式错误或数值异常 → 熔断，暂停新交易，并在通知里显示输出异常的内容']
+    ].map(r => `<div class="perm-row"><div><div class="perm-title">${r[0]}. ${r[1]}</div><div class="perm-desc">${r[2]}</div></div></div>`).join('');
+
+    const levelTxt = { critical: '严重', warn: '警告', info: '提示' };
+    const notes = riskUi.notes.length ? riskUi.notes.map(n => `
+      <div class="rnote ${n.level}">
+        <div class="rnote-top">${n.read ? '' : '<span class="rnote-new">新</span>'}<span class="rnote-level">${levelTxt[n.level] || n.level}</span><b>${escapeHtml(n.title)}</b></div>
+        <div class="rnote-meta">${fmtLogTime(n.ts)}${n.modeName ? ' · ' + escapeHtml(n.modeName) : ''}${n.ruleText ? ' · ' + escapeHtml(n.ruleText) : ''}</div>
+        <div class="rnote-msg">${escapeHtml(n.message)}</div>
+      </div>`).join('') : '<div style="color:#64748b;font-size:12.5px;">暂无通知</div>';
+
+    return `
+      <div class="tools-wrap">
+        <div style="font-size:15px;font-weight:bold;color:#f8fafc;">通知设置 · 风控</div>
+        <div class="section-box">
+          <div class="section-title"><span>风控状态</span></div>
+          ${modeCards}
+          <div style="margin-top:8px;">${feedRows}</div>
+          <div class="perm-desc" style="margin-top:8px;">当前版本尚未接入自动下单：规则 1、2、6 检查 Agent 输出的 &lt;trade&gt; 交易指令；规则 3、4、5 已在后台持续监控。</div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>风控规则（只读）</span></div>
+          ${rules}
+          <div class="perm-desc" style="margin-top:8px;">规则由后端强制执行，任何触发都会停止运行并在下方通知。阈值只能在服务器的 risk_config.json 里修改，页面不能改。</div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>通知消息</span><span style="display:flex;gap:6px;"><button class="btn" onclick="loadRiskAll()">刷新</button><button class="btn" onclick="clearRiskNotes()">清空</button></span></div>
+          ${notes}
+        </div>
+      </div>`;
   }
 
   /* ===================== 系统配置 → 工具（搜索引擎） ===================== */
@@ -4011,6 +4199,8 @@ button, input, select, textarea { font-family: inherit; }
   }
 
   setInterval(silentRefreshAccount, 3000);
+  setInterval(pollRisk, 8000);
+  pollRisk(true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) silentRefreshAccount(); });
 </script>
 </body>
