@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from contextlib import asynccontextmanager
 
+import risk as risk_mod
 import tools as tools_mod
 from exchange_routes import BACKEND_TOKEN, require_token, router as exchange_router, start_background, stop_background
 
@@ -32,11 +33,13 @@ state_lock = threading.Lock()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_background()  # 历史账单同步 + 实时行情刷新
+    risk_mod.start()    # 风控：行情心跳 + 周期检查
     yield
+    await risk_mod.stop()
     await stop_background()
 
 
-app = FastAPI(title="Multi-Agent Backend Relay", version="1.3.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Agent Backend Relay", version="1.4.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -61,6 +64,7 @@ class ChatRequest(BaseModel):
     maxTokens: int = 350
     agentName: str = ""
     modeName: str = ""
+    modeId: str = ""
     tools: List[str] = []
 
 
@@ -225,14 +229,21 @@ async def forward_chat(req: ChatRequest) -> Dict[str, Any]:
     reply = tools_mod.strip_tool_blocks(reply) if tool_names else reply
     if not reply:
         raise HTTPException(status_code=502, detail="模型没有返回文本内容（可尝试调大 maxTokens）")
-    return {"reply": reply, "toolCalls": used}
+    verdict = None
+    if req.modeId:
+        try:
+            verdict = await risk_mod.screen_reply(req.modeId, req.agentName, reply)
+        except Exception:  # noqa
+            log.exception("风控检查异常")
+    return {"reply": reply, "toolCalls": used, "risk": verdict}
 
 
 @app.post("/api/chat", dependencies=[Depends(require_token)])
 async def chat(req: ChatRequest) -> Dict[str, Any]:
     result = await forward_chat(req)
-    return {"ok": True, "reply": result["reply"], "toolCalls": result["toolCalls"]}
+    return {"ok": True, "reply": result["reply"], "toolCalls": result["toolCalls"], "risk": result["risk"]}
 
 
 app.include_router(exchange_router)
 app.include_router(tools_mod.router)
+app.include_router(risk_mod.router)
