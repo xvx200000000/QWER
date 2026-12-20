@@ -1,11 +1,13 @@
 """风控模块：程序性硬规则。由后端强制执行，Agent 和提示词都无法绕过，页面也不能修改阈值。
 
-1 单笔最大杠杆   2 单笔最大仓位   3 最大连亏次数
-4 本金亏损达到阈值 → 立即市价平仓并停止
-5 行情数据中断 → 停止运行并提示「行情连接已中断」
-6 Agent 输出异常 → 熔断：暂停新交易并通知异常内容
-
-触发后状态变为「已停止 / 已暂停」，并写入通知；必须在页面手动「恢复运行」。
+【交易风控】监控每一笔开仓请求和已有持仓，不会暂停系统：
+  1 单次开仓最大杠杆 20      超过 → 拒绝开仓
+  2 单次开仓最大仓位 1/3     超过 → 拒绝开仓（保证金 ≤ 当前权益 × 1/3）
+  3 交易最大连亏次数 4       达到 → 拒绝开仓（页面手动「重置连亏」后恢复）
+  4 持仓亏损达到本金 10%     → 立即市价平仓（默认只平触发的那个仓位）
+【系统级熔断】暂停新交易（已有持仓仍由规则 4 监控），并在通知设置里提示：
+  1 行情数据中断             → 暂停新交易，提示「行情连接已中断」；恢复后自动解除
+  2 Agent 输出异常           → 暂停新交易，提示输出异常的内容；需手动恢复
 """
 import asyncio
 import json
@@ -33,21 +35,24 @@ DB_FILE = Path(os.getenv("RISK_DB_PATH", str(BASE_DIR / "risk.db")))
 STATE_FILE = Path(os.getenv("STATE_FILE_PATH", str(BASE_DIR / "state.json")))
 
 DEFAULTS: Dict[str, Any] = {
-    "maxLeverage": 20,            # 规则1：单笔最大杠杆
-    "maxPositionFrac": 1 / 3,     # 规则2：单笔保证金 ≤ 当前权益 × 此比例
-    "maxConsecLosses": 4,         # 规则3：连续亏损平仓达到此次数即停止
-    "maxLossPct": 10,             # 规则4：权益较「本金基准」亏损达到此百分比，立即市价平仓并停止
-    "autoClose": True,            # 规则4 触发时是否自动市价平仓
-    "marketTimeoutSec": 20,       # 规则5：行情超过这么多秒没有更新 → 行情连接中断
-    "accountTimeoutSec": 30,      # 账户数据超过这么多秒没有更新 → 账户数据连接中断
+    "maxLeverage": 20,            # 规则1：单次开仓最大杠杆
+    "maxPositionFrac": 1 / 3,     # 规则2：单次开仓保证金 ≤ 当前权益 × 此比例
+    "maxConsecLosses": 4,         # 规则3：连续亏损平仓达到此次数 → 禁止开仓
+    "maxLossPct": 10,             # 规则4：单个持仓的浮亏达到「本金」的此百分比 → 立即市价平仓
+    "closeScope": "position",     # 规则4 平仓范围：position=只平触发的仓位；all=平掉账户全部仓位
+    "autoClose": True,            # 规则4 是否自动市价平仓
+    "marketTimeoutSec": 20,       # 熔断1：行情超过这么多秒没有更新 → 行情连接中断
+    "accountTimeoutSec": 30,      # 账户数据超过这么多秒没有更新 → 同样暂停新交易
+    "marketAutoResume": True,     # 行情恢复后自动解除熔断
+    "marketResumeStableSec": 30,  # 行情连续正常这么多秒才解除
     "heartbeatInstruments": ["BTC-USDT-SWAP"],
-    "violationAction": "halt",    # 规则1/2 被违反：halt=停止运行；reject=只拒绝这一单
 }
 RULE_NAMES = {
-    "leverage": "单笔最大杠杆", "position": "单笔最大仓位", "streak": "最大连亏次数",
-    "loss": "本金亏损止损", "market": "行情连接中断", "account": "账户数据中断", "agent": "Agent 输出异常", "system": "系统",
+    "leverage": "单次开仓最大杠杆", "position": "单次开仓最大仓位", "streak": "交易最大连亏次数",
+    "loss": "持仓亏损止损", "market": "熔断：行情数据中断", "account": "熔断：账户数据中断",
+    "agent": "熔断：Agent 输出异常", "system": "系统",
 }
-STATE_TEXT = {"off": "未开启", "blocked": "等待中", "running": "运行中", "paused": "新交易已暂停", "halted": "已停止"}
+STATE_TEXT = {"off": "未开启", "blocked": "等待中", "running": "运行中", "paused": "新交易已暂停", "halted": "新交易已暂停"}
 
 
 def load_config() -> Dict[str, Any]:
@@ -77,8 +82,8 @@ def load_config() -> Dict[str, Any]:
             pass
     except (OSError, ValueError):
         pass
-    if cfg["violationAction"] not in ("halt", "reject"):
-        cfg["violationAction"] = "halt"
+    if cfg["closeScope"] not in ("position", "all"):
+        cfg["closeScope"] = "position"
     return cfg
 
 
@@ -110,9 +115,9 @@ def get_state(mode_id: str) -> Dict[str, Any]:
 
 
 def set_state(mode_id: str, **fields: Any) -> None:
-    cur = get_state(mode_id)
-    cur.update(fields)
-    if "state" in fields and fields["state"] != get_state(mode_id)["state"]:
+    prev = get_state(mode_id)
+    cur = dict(prev, **fields)
+    if "state" in fields and fields["state"] != prev["state"]:
         cur["since"] = time.time()
     with _lock:
         _db.execute(
@@ -167,14 +172,17 @@ def _live_age(acct: str) -> float:
     return time.monotonic() - ts if ts else float("inf")
 
 
-def _cashflow_since(acct: str, since: float) -> float:
-    """armed 之后的净划转（出入金），用来排除出金被误判为亏损"""
-    with ex._db_lock:
-        row = ex.DB.execute(
-            "SELECT COALESCE(SUM(bal_chg), 0) FROM bills WHERE acct=? AND type='1' AND ccy='USDT' AND ts>=?",
-            (acct, int(since * 1000)),
-        ).fetchone()
-    return float(row[0] or 0.0)
+def _open_positions(acct: str) -> List[Dict[str, Any]]:
+    return [p for p in (ex._live[acct]["positions"] or []) if abs(ex._num(p.get("pos"))) > 0]
+
+
+def _principal(acct: str) -> Optional[float]:
+    """本金 = 账户权益 − 全部浮动盈亏（即已实现的账户余额）。出入金会自然反映在里面，不需要额外对账。"""
+    eq = _equity(acct)
+    if eq is None:
+        return None
+    p = eq - sum(ex._num(x.get("upl")) for x in _open_positions(acct))
+    return p if p > 0 else None
 
 
 def _streak(acct: str, since: float) -> int:
@@ -187,15 +195,6 @@ def _streak(acct: str, since: float) -> int:
         else:
             break
     return n
-
-
-def _loss_pct(acct: str, st: Dict[str, Any]) -> Optional[float]:
-    eq = _equity(acct)
-    base = st.get("base_equity") or 0.0
-    if eq is None or base <= 0:
-        return None
-    adj = eq - _cashflow_since(acct, st["armed_at"])
-    return (base - adj) / base * 100.0
 
 
 _market: Dict[str, Any] = {"ok_at": time.monotonic(), "err": ""}
@@ -227,20 +226,21 @@ async def _market_loop() -> None:
         await asyncio.sleep(3)
 
 
-# ---------------- 触发动作 ----------------
-async def close_all(acct: str) -> str:
-    """市价平掉该账户的全部持仓（并撤销这些品种的挂单），返回说明文字"""
+# ---------------- 平仓与熔断动作 ----------------
+async def close_positions(acct: str, targets: Optional[List[Dict[str, Any]]] = None) -> str:
+    """市价全部平掉指定仓位（targets 为空 = 该账户全部持仓），并撤销这些品种的挂单，返回说明文字"""
     cfg = ex._configured(acct)
     if not cfg:
         return "【平仓失败】没有这个账户的 API，请立即手动平仓！"
     demo = acct == "okx_demo"
     try:
         async with httpx.AsyncClient() as client:
-            positions = [p for p in await ex._okx_get(client, "/api/v5/account/positions", cfg, demo) if abs(ex._num(p.get("pos"))) > 0]
-            if not positions:
+            if targets is None:
+                targets = [p for p in await ex._okx_get(client, "/api/v5/account/positions", cfg, demo) if abs(ex._num(p.get("pos"))) > 0]
+            if not targets:
                 return "当前没有持仓。"
             errors, ok = [], 0
-            for p in positions:
+            for p in targets:
                 body = {"instId": p.get("instId"), "mgnMode": p.get("mgnMode") or "cross", "posSide": p.get("posSide") or "net", "autoCxl": True}
                 try:
                     await ex._okx_post(client, "/api/v5/trade/close-position", body, cfg, demo)
@@ -248,7 +248,9 @@ async def close_all(acct: str) -> str:
                 except HTTPException as exc:
                     errors.append(f"{p.get('instId')}: {exc.detail}")
             await asyncio.sleep(2)
-            left = [p.get("instId") for p in await ex._okx_get(client, "/api/v5/account/positions", cfg, demo) if abs(ex._num(p.get("pos"))) > 0]
+            ids = {p.get("instId") for p in targets}
+            left = [p.get("instId") for p in await ex._okx_get(client, "/api/v5/account/positions", cfg, demo)
+                    if abs(ex._num(p.get("pos"))) > 0 and p.get("instId") in ids]
     except HTTPException as exc:
         return f"【平仓失败】{exc.detail}，请立即手动平仓！"
     except Exception as exc:  # noqa
@@ -259,35 +261,76 @@ async def close_all(acct: str) -> str:
     return f"已市价平仓 {ok} 个持仓。"
 
 
-async def halt(mode: Dict[str, Any], rule: str, title: str, message: str, close: bool = False, state: str = "halted") -> None:
-    cfg = load_config()
-    extra = ""
-    if close and cfg["autoClose"] and mode.get("accountId") in ex.ACCOUNTS:
-        extra = " " + await close_all(mode["accountId"])
-    full = f"{message}{extra}"
-    set_state(mode["id"], state=state, rule=rule, reason=f"{title}：{full}"[:600])
-    notify("critical" if state == "halted" else "warn", mode, rule, title, full)
+async def pause(mode: Dict[str, Any], rule: str, title: str, message: str) -> None:
+    """系统级熔断：暂停新交易（已有持仓仍由规则 4 监控）"""
+    set_state(mode["id"], state="paused", rule=rule, reason=f"{title}：{message}"[:600])
+    notify("critical" if rule in ("market", "account") else "warn", mode, rule, title, message)
 
 
 # ---------------- 周期检查 ----------------
-async def _eval_mode(m: Dict[str, Any], cfg: Dict[str, Any], market_age: float) -> None:
+_close_try: Dict[str, float] = {}
+_close_notified: Dict[str, float] = {}
+_streak_flag: Dict[str, bool] = {}
+_ok_since: Dict[str, float] = {}
+
+
+async def _monitor_positions(m: Dict[str, Any], acct: str, cfg: Dict[str, Any]) -> None:
+    """规则4：持仓浮亏达到本金的 maxLossPct → 立即市价平仓"""
+    positions = _open_positions(acct)
+    principal = _principal(acct)
+    if not positions or principal is None or not cfg["autoClose"]:
+        return
+    victims = [p for p in positions if -ex._num(p.get("upl")) / principal * 100.0 >= cfg["maxLossPct"]]
+    if not victims:
+        return
+    if time.time() - _close_try.get(acct, 0) < 20:  # 平仓失败时不要疯狂重试
+        return
+    _close_try[acct] = time.time()
+    targets = positions if cfg["closeScope"] == "all" else victims
+    desc = "、".join(f"{p.get('instId')} 浮亏 {-ex._num(p.get('upl')):.2f}（{-ex._num(p.get('upl')) / principal * 100:.1f}%）" for p in victims)
+    result = await close_positions(acct, targets)
+    failed = "失败" in result or "未完成" in result
+    if not failed or time.time() - _close_notified.get(acct, 0) > 120:
+        _close_notified[acct] = time.time()
+        notify("critical" if failed else "warn", m, "loss", "持仓亏损达到止损线，已触发市价平仓",
+               f"本金（账户余额）{principal:.2f}，{desc}，达到 {cfg['maxLossPct']}% 止损线。{result}")
+
+
+async def _eval_mode(m: Dict[str, Any], cfg: Dict[str, Any], market_age: float, seen: set) -> None:
     mid, st = m["id"], get_state(m["id"])
     state = st["state"]
-    if state in ("halted", "paused"):
-        return  # 必须手动恢复
+    acct = m.get("accountId") or ""
+    age = _live_age(acct) if acct in ex.ACCOUNTS else float("inf")
+    data_ok = market_age <= cfg["marketTimeoutSec"] and age <= cfg["accountTimeoutSec"]
+
+    # 规则4：只要账户里有持仓就监控（与开关无关；同一账户每轮只处理一次）
+    if acct in ex.ACCOUNTS and acct not in seen and age <= cfg["accountTimeoutSec"]:
+        seen.add(acct)
+        await _monitor_positions(m, acct, cfg)
+
+    if state in ("paused", "halted"):
+        # 行情/账户数据熔断：数据连续正常一段时间后自动解除；Agent 输出异常熔断必须手动恢复
+        if st["rule"] in ("market", "account") and cfg["marketAutoResume"]:
+            if data_ok:
+                _ok_since.setdefault(mid, time.monotonic())
+                if time.monotonic() - _ok_since[mid] >= cfg["marketResumeStableSec"]:
+                    _ok_since.pop(mid, None)
+                    set_state(mid, state="running", rule="", reason="")
+                    notify("info", m, st["rule"], "连接已恢复，已自动恢复新交易", "行情和账户数据已连续正常，熔断解除。")
+            else:
+                _ok_since.pop(mid, None)
+        return
     if not m.get("enabled"):
         if state in ("running", "blocked"):
             set_state(mid, state="off", rule="", reason="")
         return
-    acct = m.get("accountId") or ""
     if acct not in ex.ACCOUNTS:
         if state != "blocked":
             set_state(mid, state="blocked", reason="已开启，但没有选择可监控的交易账户（目前支持欧易实盘 / 模拟 / 子账户）")
             notify("warn", m, "system", "无法启动风控", "这个模式已开启，但没有选择可监控的交易账户，所以不会有任何交易。")
         return
-    age = _live_age(acct)
 
-    if state in ("off", "blocked"):  # 开启 → 建立「本金基准」
+    if state in ("off", "blocked"):  # 开启 → 开始统计连亏
         wait = None
         if ex._live[acct]["acct"] is None or age > cfg["accountTimeoutSec"]:
             wait = "等待账户数据"
@@ -297,33 +340,26 @@ async def _eval_mode(m: Dict[str, Any], cfg: Dict[str, Any], market_age: float) 
             if st["reason"] != wait:
                 set_state(mid, state="blocked", reason=wait)
             return
-        eq = _equity(acct) or 0.0
-        set_state(mid, state="running", rule="", reason="", armed_at=time.time(), base_equity=eq)
-        notify("info", m, "system", "风控已启动", f"本金基准 {eq:.2f}（开启时的账户权益）。亏损达到 {cfg['maxLossPct']}% 将立即市价平仓并停止。")
+        set_state(mid, state="running", rule="", reason="", armed_at=time.time())
+        notify("info", m, "system", "风控已启动",
+               f"开仓限制：杠杆 ≤ {cfg['maxLeverage']}x，单次保证金 ≤ 权益的 {cfg['maxPositionFrac'] * 100:.0f}%，连亏 {cfg['maxConsecLosses']} 次禁止开仓；"
+               f"持仓浮亏达本金 {cfg['maxLossPct']}% 将立即市价平仓。")
         return
 
-    # —— running ——
+    # —— running：系统级熔断 ——
     if market_age > cfg["marketTimeoutSec"]:
-        await halt(m, "market", "行情连接已中断", f"超过 {int(market_age)} 秒没有收到行情，已停止交易系统运行。已有持仓不会被自动处理，请检查。")
+        await pause(m, "market", "行情连接已中断", f"超过 {int(market_age)} 秒没有收到行情，已暂停新交易。已有持仓仍由风控监控。")
         return
     if age > cfg["accountTimeoutSec"]:
-        await halt(m, "account", "账户数据连接已中断", f"超过 {int(age) if age != float('inf') else '多'} 秒没有收到账户数据，已停止交易系统运行。已有持仓不会被自动处理，请检查。")
+        await pause(m, "account", "账户数据连接已中断",
+                    f"超过 {int(age) if age != float('inf') else '多'} 秒没有收到账户数据，已暂停新交易；持仓亏损监控也暂时无法进行，请检查。")
         return
-    loss = _loss_pct(acct, st)
-    if loss is not None and loss >= cfg["maxLossPct"]:
-        # 先刷新一次账单，避免把刚发生的出金当成亏损
-        try:
-            async with httpx.AsyncClient() as client:
-                await ex._pull(client, ex._configured(acct), acct, "/api/v5/account/bills", "&ccy=USDT", "billId", ex._save_bills, 2)
-        except Exception:  # noqa
-            pass
-        loss = _loss_pct(acct, st)
-        if loss is not None and loss >= cfg["maxLossPct"]:
-            await halt(m, "loss", "本金亏损达到止损线", f"权益较本金基准亏损 {loss:.1f}%（阈值 {cfg['maxLossPct']}%），已触发市价止损并停止交易系统运行。", close=True)
-            return
-    streak = _streak(acct, st["armed_at"])
-    if streak >= cfg["maxConsecLosses"]:
-        await halt(m, "streak", "连续亏损达到上限", f"已连续亏损 {streak} 次（上限 {cfg['maxConsecLosses']} 次），已停止交易系统运行。")
+    # 规则3：连亏达到上限只是禁止开仓，不暂停系统；首次达到时通知一次
+    blocked = _streak(acct, st["armed_at"]) >= cfg["maxConsecLosses"]
+    if blocked and not _streak_flag.get(mid):
+        notify("warn", m, "streak", "连亏达到上限，已禁止开仓",
+               f"已连续亏损 {cfg['maxConsecLosses']} 次。在页面点「重置连亏」之前，所有开仓指令都会被拒绝；平仓和持仓监控不受影响。")
+    _streak_flag[mid] = blocked
 
 
 async def _tick_loop() -> None:
@@ -332,9 +368,10 @@ async def _tick_loop() -> None:
         try:
             cfg = load_config()
             market_age = time.monotonic() - _market["ok_at"]
+            seen: set = set()
             for m in load_modes():
                 try:
-                    await _eval_mode(m, cfg, market_age)
+                    await _eval_mode(m, cfg, market_age, seen)
                 except Exception:  # noqa
                     log.exception("风控检查异常 mode=%s", m.get("id"))
         except Exception:  # noqa
@@ -356,7 +393,7 @@ async def stop() -> None:
     _tasks.clear()
 
 
-# ---------------- 交易指令检查（规则 1、2、5） ----------------
+# ---------------- 交易指令检查 ----------------
 _TRADE_RE = re.compile(r"<trade>(.*?)</trade>", re.S)
 _SYMBOL_RE = re.compile(r"^[A-Z0-9]{2,15}-[A-Z0-9]{2,10}(-SWAP)?$")
 
@@ -366,7 +403,10 @@ def _num(v: Any) -> Optional[float]:
 
 
 def parse_proposal(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
-    """返回 (指令, 异常说明)。没有 <trade> 块 → (None, None)。"""
+    """返回 (指令, 异常说明)。没有 <trade> 块 → (None, None)。
+
+    action：open 开仓 / close 平仓（可选 close_pct 0~1 部分平仓）/ modify 修改止损止盈（移动止盈止损）/ hold 观望
+    """
     blocks = _TRADE_RE.findall(text or "")
     if not blocks:
         return None, None
@@ -379,15 +419,32 @@ def parse_proposal(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     if not isinstance(p, dict):
         return None, "交易指令必须是一个 JSON 对象"
     action = p.get("action")
-    if action not in ("open", "close", "hold"):
-        return None, "action 必须是 open / close / hold"
+    if action not in ("open", "close", "modify", "hold"):
+        return None, "action 必须是 open / close / modify / hold"
     if action == "hold":
         return {"action": "hold"}, None
     symbol = str(p.get("symbol", "")).upper()
     if not _SYMBOL_RE.match(symbol):
         return None, f"symbol 格式不正确：{str(p.get('symbol'))[:40]}"
     if action == "close":
-        return {"action": "close", "symbol": symbol}, None
+        out: Dict[str, Any] = {"action": "close", "symbol": symbol}
+        if p.get("close_pct") is not None:
+            v = _num(p.get("close_pct"))
+            if v is None or not 0 < v <= 1:
+                return None, "close_pct 必须是 0~1 之间的小数"
+            out["close_pct"] = v
+        return out, None
+    if action == "modify":
+        out = {"action": "modify", "symbol": symbol}
+        for k in ("stop_loss", "take_profit"):
+            if p.get(k) is not None:
+                v = _num(p.get(k))
+                if v is None or v <= 0:
+                    return None, f"{k} 必须是大于 0 的数字"
+                out[k] = v
+        if len(out) == 2:
+            return None, "modify 至少要给出 stop_loss 或 take_profit"
+        return out, None
     if p.get("side") not in ("long", "short"):
         return None, "side 必须是 long / short"
     lev = _num(p.get("leverage"))
@@ -396,7 +453,7 @@ def parse_proposal(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
     pct, usdt = p.get("margin_pct"), p.get("margin_usdt")
     if (pct is None) == (usdt is None):
         return None, "margin_pct 和 margin_usdt 必须二选一"
-    out: Dict[str, Any] = {"action": "open", "symbol": symbol, "side": p["side"], "leverage": lev}
+    out = {"action": "open", "symbol": symbol, "side": p["side"], "leverage": lev}
     if pct is not None:
         v = _num(pct)
         if v is None or not 0 < v <= 1:
@@ -407,19 +464,31 @@ def parse_proposal(text: str) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         if v is None or v <= 0:
             return None, "margin_usdt 必须是大于 0 的数字"
         out["margin_usdt"] = v
-    if p.get("stop_loss") is not None:
-        sl = _num(p.get("stop_loss"))
-        if sl is None or sl <= 0:
-            return None, "stop_loss 必须是大于 0 的数字"
-        out["stop_loss"] = sl
+    for k in ("stop_loss", "take_profit"):
+        if p.get(k) is not None:
+            v = _num(p.get(k))
+            if v is None or v <= 0:
+                return None, f"{k} 必须是大于 0 的数字"
+            out[k] = v
     return out, None
 
 
 def _describe(p: Dict[str, Any]) -> str:
-    if p["action"] != "open":
-        return {"hold": "观望", "close": f"平仓 {p.get('symbol', '')}"}[p["action"]]
+    a = p["action"]
+    if a == "hold":
+        return "观望"
+    if a == "close":
+        return f"平仓 {p['symbol']}" + (f" {p['close_pct'] * 100:.0f}%" if "close_pct" in p else "")
+    if a == "modify":
+        return f"调整 {p['symbol']} 的止损/止盈"
     size = f"保证金 {p['margin_pct'] * 100:.0f}%" if "margin_pct" in p else f"保证金 {p['margin_usdt']:g} U"
     return f"{p['symbol']} {'做多' if p['side'] == 'long' else '做空'} {p['leverage']:g}x，{size}"
+
+
+def _reject(mode: Dict[str, Any], agent: str, proposal: Dict[str, Any], rule: str, reason: str) -> Dict[str, Any]:
+    record_proposal(mode["id"], agent, "rejected", proposal, reason)
+    notify("info", mode, rule, f"拒绝开仓：{RULE_NAMES.get(rule, rule)}", f"{agent}：{reason}\n指令：{_describe(proposal)}")
+    return {"status": "rejected", "rule": rule, "summary": f"拒绝开仓（{RULE_NAMES.get(rule, rule)}）：{reason}"}
 
 
 async def screen_reply(mode_id: str, agent: str, text: str) -> Optional[Dict[str, Any]]:
@@ -432,45 +501,45 @@ async def screen_reply(mode_id: str, agent: str, text: str) -> Optional[Dict[str
         return {"status": "rejected", "summary": "找不到对应的交易模式，指令未执行"}
     st, cfg = get_state(mode_id), load_config()
     state = st["state"]
+    active = bool(mode.get("enabled")) and state in ("running", "paused", "halted")
 
+    # 熔断2：Agent 输出异常 → 暂停新交易，通知里带异常内容
     if anomaly:
         snippet = (text or "").strip()[:500]
-        if mode.get("enabled") and state == "running":
-            await halt(mode, "agent", "Agent 输出异常，已暂停新交易", f"{agent}：{anomaly}\n异常内容：{snippet}", state="paused")
+        if active and state == "running":
+            await pause(mode, "agent", "Agent 输出异常，已暂停新交易", f"{agent}：{anomaly}\n异常内容：{snippet}")
+        elif active:
+            notify("warn", mode, "agent", "Agent 输出异常", f"{agent}：{anomaly}\n异常内容：{snippet}")
         record_proposal(mode_id, agent, "anomaly", {"raw": snippet}, anomaly)
-        return {"status": "anomaly", "summary": f"输出异常（{anomaly}）" + ("，已暂停新交易" if state == "running" and mode.get("enabled") else "")}
+        return {"status": "anomaly", "summary": f"输出异常（{anomaly}）" + ("，已暂停新交易" if active and state == "running" else "")}
 
     assert proposal is not None
-    if not mode.get("enabled"):
+    if not mode.get("enabled") or state in ("off", "blocked"):
         record_proposal(mode_id, agent, "rejected", proposal, "模式未开启")
         return {"status": "rejected", "summary": f"模式未开启，指令未执行：{_describe(proposal)}"}
-    if state == "halted" or state in ("off", "blocked"):
-        record_proposal(mode_id, agent, "rejected", proposal, STATE_TEXT.get(state, state))
-        return {"status": "rejected", "summary": f"系统{STATE_TEXT.get(state, state)}，指令未执行：{_describe(proposal)}"}
-    if state == "paused" and proposal["action"] == "open":
+    if proposal["action"] != "open":  # 平仓、改止损、观望不受开仓限制
+        record_proposal(mode_id, agent, "approved", proposal, "")
+        return {"status": "approved", "proposal": proposal, "summary": f"风控通过：{_describe(proposal)}（当前版本尚未接入自动下单，不会真实成交）"}
+    if state in ("paused", "halted"):
         record_proposal(mode_id, agent, "rejected", proposal, "新交易已暂停")
-        return {"status": "rejected", "summary": "新交易已暂停，开仓指令未执行"}
+        return {"status": "rejected", "summary": "新交易已暂停（熔断中），开仓指令未执行"}
 
-    if proposal["action"] == "open":
-        problem = None
-        if proposal["leverage"] > cfg["maxLeverage"]:
-            problem = ("leverage", "单笔最大杠杆", f"{agent} 请求杠杆 {proposal['leverage']:g}x，超过上限 {cfg['maxLeverage']}x")
-        else:
-            eq = _equity(mode.get("accountId") or "")
-            if eq is None or eq <= 0:
-                record_proposal(mode_id, agent, "rejected", proposal, "无法获取权益")
-                return {"status": "rejected", "summary": "暂时无法获取账户权益，开仓指令未执行"}
-            margin = proposal["margin_pct"] * eq if "margin_pct" in proposal else proposal["margin_usdt"]
-            if margin > eq * cfg["maxPositionFrac"] + 1e-9:
-                problem = ("position", "单笔最大仓位", f"{agent} 请求保证金 {margin:.2f}，超过权益 {eq:.2f} 的 {cfg['maxPositionFrac'] * 100:.0f}%")
-        if problem:
-            rule, title, msg = problem
-            record_proposal(mode_id, agent, "violation", proposal, msg)
-            if cfg["violationAction"] == "halt":
-                await halt(mode, rule, f"违反风控：{title}", f"{msg}，已停止交易系统运行。")
-                return {"status": "halted", "summary": f"违反风控（{title}），指令已拦截，系统已停止运行"}
-            notify("warn", mode, rule, f"拦截：{title}", msg)
-            return {"status": "rejected", "summary": f"违反风控（{title}），指令已拦截"}
+    # 规则1：杠杆
+    if proposal["leverage"] > cfg["maxLeverage"]:
+        return _reject(mode, agent, proposal, "leverage", f"请求杠杆 {proposal['leverage']:g}x，超过上限 {cfg['maxLeverage']}x")
+    # 规则2：仓位
+    acct = mode.get("accountId") or ""
+    eq = _equity(acct) if acct in ex.ACCOUNTS else None
+    if eq is None or eq <= 0:
+        record_proposal(mode_id, agent, "rejected", proposal, "无法获取权益")
+        return {"status": "rejected", "summary": "暂时无法获取账户权益，开仓指令未执行"}
+    margin = proposal["margin_pct"] * eq if "margin_pct" in proposal else proposal["margin_usdt"]
+    if margin > eq * cfg["maxPositionFrac"] + 1e-9:
+        return _reject(mode, agent, proposal, "position", f"请求保证金 {margin:.2f}，超过权益 {eq:.2f} 的 {cfg['maxPositionFrac'] * 100:.0f}%")
+    # 规则3：连亏
+    streak = _streak(acct, st["armed_at"])
+    if streak >= cfg["maxConsecLosses"]:
+        return _reject(mode, agent, proposal, "streak", f"已连续亏损 {streak} 次（上限 {cfg['maxConsecLosses']}），请先在页面「重置连亏」")
 
     record_proposal(mode_id, agent, "approved", proposal, "")
     return {"status": "approved", "proposal": proposal, "summary": f"风控通过：{_describe(proposal)}（当前版本尚未接入自动下单，不会真实成交）"}
@@ -480,7 +549,7 @@ async def screen_reply(mode_id: str, agent: str, text: str) -> Optional[Dict[str
 router = APIRouter(prefix="/api/risk", tags=["risk"], dependencies=[Depends(require_token)])
 
 
-class ResumeReq(BaseModel):
+class ModeReq(BaseModel):
     modeId: str
 
 
@@ -500,16 +569,21 @@ def status():
         item = {"id": m["id"], "name": m.get("name", ""), "enabled": bool(m.get("enabled")), "accountId": acct,
                 "state": st["state"], "stateText": STATE_TEXT.get(st["state"], st["state"]), "rule": st["rule"],
                 "ruleText": RULE_NAMES.get(st["rule"], ""), "reason": st["reason"], "since": st["since"]}
-        if st["state"] == "running" and acct in ex.ACCOUNTS:
-            lp = _loss_pct(acct, st)
-            item.update(baseEquity=round(st["base_equity"], 2), equity=_equity(acct), lossPct=None if lp is None else round(lp, 2), streak=_streak(acct, st["armed_at"]))
+        if st["state"] in ("running", "paused", "halted") and acct in ex.ACCOUNTS:
+            principal = _principal(acct)
+            worst = None
+            if principal:
+                worst = max((-ex._num(p.get("upl")) / principal * 100.0 for p in _open_positions(acct)), default=0.0)
+            streak = _streak(acct, st["armed_at"])
+            item.update(principal=None if principal is None else round(principal, 2), worstLossPct=None if worst is None else round(max(worst, 0.0), 2),
+                        streak=streak, openBlocked=streak >= cfg["maxConsecLosses"], positions=len(_open_positions(acct)))
         modes.append(item)
     with _lock:
         unread = _db.execute("SELECT COUNT(*) FROM notifications WHERE read=0 AND level!='info'").fetchone()[0]
     market_age = time.monotonic() - _market["ok_at"]
     return {
         "ok": True,
-        "config": {k: cfg[k] for k in ("maxLeverage", "maxPositionFrac", "maxConsecLosses", "maxLossPct", "marketTimeoutSec", "accountTimeoutSec", "autoClose", "violationAction")},
+        "config": {k: cfg[k] for k in ("maxLeverage", "maxPositionFrac", "maxConsecLosses", "maxLossPct", "closeScope", "marketTimeoutSec", "accountTimeoutSec", "autoClose", "marketAutoResume")},
         "feeds": {"market": {"ok": market_age <= cfg["marketTimeoutSec"], "ageSec": round(market_age, 1)},
                   "accounts": {a: {"ok": _live_age(a) <= cfg["accountTimeoutSec"], "ageSec": None if _live_age(a) == float("inf") else round(_live_age(a), 1)} for a in ex.ACCOUNTS if ex._configured(a)}},
         "modes": modes,
@@ -545,13 +619,30 @@ def clear_notifications():
     return {"ok": True}
 
 
-@router.post("/resume")
-def resume(req: ResumeReq):
-    mode = next((m for m in load_modes() if m["id"] == req.modeId), None)
+def _find_mode(mode_id: str) -> Dict[str, Any]:
+    mode = next((m for m in load_modes() if m["id"] == mode_id), None)
     if not mode:
         raise HTTPException(status_code=404, detail="找不到这个交易模式")
-    set_state(req.modeId, state="off", rule="", reason="", armed_at=0.0, base_equity=0.0)  # 下一轮检查会重新建立本金基准
-    notify("info", mode, "system", "已手动恢复运行", "风控状态已重置，本金基准将按恢复时的权益重新计算，连亏次数重新统计。")
+    return mode
+
+
+@router.post("/resume")
+def resume(req: ModeReq):
+    """解除熔断（Agent 输出异常熔断需要手动恢复）；连亏统计一并重新开始"""
+    mode = _find_mode(req.modeId)
+    set_state(req.modeId, state="off", rule="", reason="", armed_at=0.0)
+    _streak_flag.pop(req.modeId, None)
+    notify("info", mode, "system", "已手动恢复运行", "熔断已解除，连亏次数重新统计。")
+    return {"ok": True}
+
+
+@router.post("/reset-streak")
+def reset_streak(req: ModeReq):
+    """重置连亏计数（解除「连亏禁止开仓」）"""
+    mode = _find_mode(req.modeId)
+    set_state(req.modeId, armed_at=time.time())
+    _streak_flag.pop(req.modeId, None)
+    notify("info", mode, "streak", "已重置连亏计数", "连亏次数重新统计，开仓限制已解除。")
     return {"ok": True}
 
 
