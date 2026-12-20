@@ -1022,7 +1022,6 @@ button, input, select, textarea { font-family: inherit; }
 .status-badge.risk-badge { border-color: #f59e0b; color: #fcd34d; }
 .status-badge.risk-badge.bad { border-color: #ef4444; color: #fca5a5; background: rgba(239, 68, 68, 0.12); }
 .risk-pill { padding: 3px 10px; border-radius: 999px; font-size: 11.5px; border: 1px solid #f59e0b; color: #fcd34d; background: rgba(245, 158, 11, 0.12); cursor: pointer; }
-.risk-pill.halted { border-color: #ef4444; color: #fca5a5; background: rgba(239, 68, 68, 0.14); }
 .risk-mode { padding: 10px 0; border-bottom: 1px solid #16253a; }
 .risk-mode-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #e2e8f0; }
 .risk-mode-top .btn { margin-left: auto; }
@@ -3654,16 +3653,16 @@ button, input, select, textarea { font-family: inherit; }
   function riskPillHtml(modeId) {
     const m = riskUi.status && riskUi.status.modes.find(x => x.id === modeId);
     const bad = m && (m.state === 'halted' || m.state === 'paused');
-    return `<button type="button" class="risk-pill ${bad ? m.state : ''}" data-mode="${modeId}" style="${bad ? '' : 'display:none;'}" onclick="onSelectSubItem('系统配置', '通知设置')">${bad ? (m.state === 'halted' ? '⛔ 风控已停止' : '⏸ 新交易已暂停') : ''}</button>`;
+    return `<button type="button" class="risk-pill ${bad ? 'paused' : ''}" data-mode="${modeId}" style="${bad ? '' : 'display:none;'}" onclick="onSelectSubItem('系统配置', '通知设置')">${bad ? '⏸ 新交易已暂停' : ''}</button>`;
   }
 
   function updateRiskPills() {
     document.querySelectorAll('.risk-pill[data-mode]').forEach(el => {
       const m = riskUi.status && riskUi.status.modes.find(x => x.id === el.dataset.mode);
       const bad = m && (m.state === 'halted' || m.state === 'paused');
-      el.className = `risk-pill ${bad ? m.state : ''}`;
+      el.className = `risk-pill ${bad ? 'paused' : ''}`;
       el.style.display = bad ? '' : 'none';
-      el.textContent = bad ? (m.state === 'halted' ? '⛔ 风控已停止' : '⏸ 新交易已暂停') : '';
+      el.textContent = bad ? '⏸ 新交易已暂停' : '';
     });
   }
 
@@ -3671,12 +3670,11 @@ button, input, select, textarea { font-family: inherit; }
     const el = document.getElementById('riskBadge');
     if (!el) return;
     const modes = (riskUi.status && riskUi.status.modes) || [];
-    const halted = modes.filter(m => m.state === 'halted').length;
-    const paused = modes.filter(m => m.state === 'paused').length;
+    const halted = 0;
+    const paused = modes.filter(m => m.state === 'paused' || m.state === 'halted').length;
     const unread = riskUi.status ? riskUi.status.unread : 0;
     let text = '';
-    if (halted) text = `风控已停止${halted > 1 ? ` ×${halted}` : ''}`;
-    else if (paused) text = '新交易已暂停';
+    if (paused) text = '新交易已暂停';
     else if (unread > 0) text = `风控通知 ${unread}`;
     el.style.display = text ? '' : 'none';
     el.className = `status-badge risk-badge ${halted ? 'bad' : 'warn'}`;
@@ -3709,16 +3707,21 @@ button, input, select, textarea { font-family: inherit; }
       const st = await riskApi('/status');
       const old = riskUi.sig;
       riskUi.status = st;
-      riskUi.sig = JSON.stringify([st.modes.map(m => [m.id, m.state, m.reason, m.lossPct, m.streak, m.equity]), st.unread, st.feeds.market.ok, Object.values(st.feeds.accounts).map(a => a.ok)]);
+      riskUi.sig = JSON.stringify([st.modes.map(m => [m.id, m.state, m.reason, m.worstLossPct, m.streak, m.openBlocked, m.positions]), st.unread, st.feeds.market.ok, Object.values(st.feeds.accounts).map(a => a.ok)]);
       updateRiskBadge(); updateRiskPills();
       if (isRiskTabActive() && riskUi.loaded && riskUi.sig !== old) { await loadRiskNotes(); renderWorkspace(); }
     } catch (e) { /* 后端暂时连不上时忽略 */ }
   }
 
   async function resumeRiskMode(modeId, name) {
-    if (!confirm(`确认恢复「${name}」的运行？\n本金基准将按恢复时的账户权益重新计算，连亏次数重新统计。\n请先确认触发原因已经处理。`)) return;
+    if (!confirm(`确认解除「${name}」的熔断、恢复新交易？\n连亏次数会重新统计。请先确认触发原因已经处理。`)) return;
     try { await riskApi('/resume', 'POST', { modeId }); await pollRisk(true); await loadRiskNotes(); renderWorkspace(); }
     catch (e) { alert(`恢复失败：${e.message}`); }
+  }
+  async function resetStreak(modeId, name) {
+    if (!confirm(`重置「${name}」的连亏计数？重置后将重新允许开仓。`)) return;
+    try { await riskApi('/reset-streak', 'POST', { modeId }); await pollRisk(true); await loadRiskNotes(); renderWorkspace(); }
+    catch (e) { alert(`重置失败：${e.message}`); }
   }
   async function clearRiskNotes() {
     if (!confirm('清空全部通知消息？')) return;
@@ -3739,21 +3742,27 @@ button, input, select, textarea { font-family: inherit; }
 
     const modeCards = st.modes.length ? st.modes.map(m => {
       const cls = RISK_STATE_CLASS[m.state] || 'gray';
-      const detail = m.state === 'running'
-        ? `<div class="perm-desc">本金基准 ${m.baseEquity} · 当前权益 ${m.equity == null ? '--' : Number(m.equity).toFixed(2)} · 亏损 ${m.lossPct == null ? '--' : m.lossPct + '%'} / ${c.maxLossPct}% · 连亏 ${m.streak} / ${c.maxConsecLosses} 次</div>`
-        : (m.reason ? `<div class="risk-reason">${escapeHtml(m.reason)}</div>` : '');
-      const resume = (m.state === 'halted' || m.state === 'paused') ? `<button class="btn btn-primary" onclick="resumeRiskMode('${m.id}', '${escapeHtml(m.name)}')">恢复运行</button>` : '';
-      return `<div class="risk-mode"><div class="risk-mode-top"><b>${escapeHtml(m.name)}</b><span class="risk-state ${cls}">${escapeHtml(m.stateText)}</span><span class="perm-desc">${m.accountId ? '账户：' + escapeHtml(EXCHANGE_SHORT[m.accountId] || m.accountId) : '未选择交易账户'}${m.enabled ? '' : ' · 开关关闭'}</span>${resume}</div>${detail}</div>`;
+      const live = (m.state === 'running' || m.state === 'paused' || m.state === 'halted') && m.principal !== undefined;
+      const detail = live
+        ? `<div class="perm-desc">本金（账户余额）${m.principal == null ? '--' : m.principal} · 持仓 ${m.positions} 个 · 最大持仓浮亏 ${m.worstLossPct == null ? '--' : m.worstLossPct + '%'} / ${c.maxLossPct}% · 连亏 ${m.streak} / ${c.maxConsecLosses} 次${m.openBlocked ? ' <b style="color:#fcd34d;">（已禁止开仓）</b>' : ''}</div>`
+        : '';
+      const reason = (m.state === 'paused' || m.state === 'halted' || m.state === 'blocked') && m.reason ? `<div class="risk-reason">${escapeHtml(m.reason)}</div>` : '';
+      const resume = (m.state === 'halted' || m.state === 'paused') ? `<button class="btn btn-primary" onclick="resumeRiskMode('${m.id}', '${escapeHtml(m.name)}')">${m.rule === 'market' || m.rule === 'account' ? '立即恢复' : '恢复运行'}</button>` : '';
+      const reset = m.openBlocked ? `<button class="btn" onclick="resetStreak('${m.id}', '${escapeHtml(m.name)}')">重置连亏</button>` : '';
+      return `<div class="risk-mode"><div class="risk-mode-top"><b>${escapeHtml(m.name)}</b><span class="risk-state ${cls}">${escapeHtml(m.stateText)}</span><span class="perm-desc">${m.accountId ? '账户：' + escapeHtml(EXCHANGE_SHORT[m.accountId] || m.accountId) : '未选择交易账户'}${m.enabled ? '' : ' · 开关关闭'}</span><span style="margin-left:auto;display:flex;gap:6px;">${reset}${resume}</span></div>${detail}${reason}</div>`;
     }).join('') : '<div style="color:#64748b;font-size:12.5px;">还没有交易模式</div>';
 
-    const rules = [
-      ['1', '单笔最大杠杆', `≤ ${c.maxLeverage}x`],
-      ['2', '单笔最大仓位', `保证金 ≤ 当前权益的 ${(c.maxPositionFrac * 100).toFixed(0)}%`],
-      ['3', '最大连亏次数', `连续亏损平仓达到 ${c.maxConsecLosses} 次 → 停止运行`],
-      ['4', '本金亏损止损', `权益较本金基准亏损 ≥ ${c.maxLossPct}% → ${c.autoClose ? '立即市价平仓并' : ''}停止运行`],
-      ['5', '行情数据中断', `行情超过 ${c.marketTimeoutSec} 秒没有更新（账户数据超过 ${c.accountTimeoutSec} 秒同理）→ 停止运行，并提示「行情连接已中断」`],
-      ['6', 'Agent 输出异常', '交易指令格式错误或数值异常 → 熔断，暂停新交易，并在通知里显示输出异常的内容']
-    ].map(r => `<div class="perm-row"><div><div class="perm-title">${r[0]}. ${r[1]}</div><div class="perm-desc">${r[2]}</div></div></div>`).join('');
+    const ruleRow = (t, d) => `<div class="perm-row"><div><div class="perm-title">${t}</div><div class="perm-desc">${d}</div></div></div>`;
+    const tradeRules = [
+      ruleRow('1. 单次开仓最大杠杆', `超过 ${c.maxLeverage}x → 拒绝开仓`),
+      ruleRow('2. 单次开仓最大仓位', `保证金超过权益的 ${(c.maxPositionFrac * 100).toFixed(0)}% → 拒绝开仓`),
+      ruleRow('3. 交易最大连亏次数', `连续亏损平仓达到 ${c.maxConsecLosses} 次 → 拒绝开仓（需手动「重置连亏」）`),
+      ruleRow('4. 持仓亏损止损', `持仓浮亏达到本金的 ${c.maxLossPct}% → ${c.autoClose ? '立即市价平仓' : '仅提醒'}${c.closeScope === 'all' ? '账户全部仓位' : '该仓位'}；本金 = 账户余额（不含浮动盈亏）`)
+    ].join('');
+    const fuseRules = [
+      ruleRow('1. 行情数据中断', `行情超过 ${c.marketTimeoutSec} 秒没有更新（账户数据超过 ${c.accountTimeoutSec} 秒同理）→ 暂停新交易，提示「行情连接已中断」${c.marketAutoResume ? '；恢复后自动解除' : ''}`),
+      ruleRow('2. Agent 输出异常熔断', '交易指令格式错误或数值异常 → 暂停新交易，并在通知里显示输出异常的内容；需要手动恢复')
+    ].join('');
 
     const levelTxt = { critical: '严重', warn: '警告', info: '提示' };
     const notes = riskUi.notes.length ? riskUi.notes.map(n => `
@@ -3770,12 +3779,14 @@ button, input, select, textarea { font-family: inherit; }
           <div class="section-title"><span>风控状态</span></div>
           ${modeCards}
           <div style="margin-top:8px;">${feedRows}</div>
-          <div class="perm-desc" style="margin-top:8px;">当前版本尚未接入自动下单：规则 1、2、6 检查 Agent 输出的 &lt;trade&gt; 交易指令；规则 3、4、5 已在后台持续监控。</div>
+          <div class="perm-desc" style="margin-top:8px;">当前版本尚未接入自动下单：交易风控 1~3 检查 Agent 输出的 &lt;trade&gt; 开仓指令；规则 4 和两条熔断已在后台持续监控。</div>
         </div>
         <div class="section-box">
-          <div class="section-title"><span>风控规则（只读）</span></div>
-          ${rules}
-          <div class="perm-desc" style="margin-top:8px;">规则由后端强制执行，任何触发都会停止运行并在下方通知。阈值只能在服务器的 risk_config.json 里修改，页面不能改。</div>
+          <div class="section-title"><span>交易风控（拒绝开仓 / 自动平仓，不会暂停系统）</span></div>
+          ${tradeRules}
+          <div class="section-title" style="margin-top:12px;"><span>系统级熔断（暂停新交易，已有持仓仍受监控）</span></div>
+          ${fuseRules}
+          <div class="perm-desc" style="margin-top:8px;">规则由后端强制执行，阈值只能在服务器的 risk_config.json 里修改，页面不能改。</div>
         </div>
         <div class="section-box">
           <div class="section-title"><span>通知消息</span><span style="display:flex;gap:6px;"><button class="btn" onclick="loadRiskAll()">刷新</button><button class="btn" onclick="clearRiskNotes()">清空</button></span></div>
