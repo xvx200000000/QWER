@@ -15,7 +15,9 @@ from pydantic import BaseModel
 
 from contextlib import asynccontextmanager
 
+import market as market_mod
 import risk as risk_mod
+import scheduler as sched_mod
 import tools as tools_mod
 from exchange_routes import BACKEND_TOKEN, require_token, router as exchange_router, start_background, stop_background
 
@@ -33,13 +35,17 @@ state_lock = threading.Lock()
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_background()  # 历史账单同步 + 实时行情刷新
-    risk_mod.start()    # 风控：行情心跳 + 周期检查
+    market_mod.start()  # 行情中心：实时最新价、K 线、盘口
+    risk_mod.start()    # 风控：周期检查
+    sched_mod.start(run_agent_for_scheduler)  # 调度器：按 K 线收盘自动跑一轮
     yield
+    await sched_mod.stop()
     await risk_mod.stop()
+    await market_mod.stop()
     await stop_background()
 
 
-app = FastAPI(title="Multi-Agent Backend Relay", version="1.4.0", lifespan=lifespan)
+app = FastAPI(title="Multi-Agent Backend Relay", version="1.5.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
@@ -238,6 +244,25 @@ async def forward_chat(req: ChatRequest) -> Dict[str, Any]:
     return {"reply": reply, "toolCalls": used, "risk": verdict}
 
 
+async def run_agent_for_scheduler(agent: Dict[str, Any], mode: Dict[str, Any], user_text: str, max_tokens: int) -> Dict[str, Any]:
+    """调度器调用 Agent 的入口：用 Agent 自己保存的接口配置、提示词和工具，和网页聊天走同一套逻辑"""
+    api = agent.get("apiConfig") or {}
+    skills = agent.get("skills") or []
+    skill_text = f"\nSkills：{'、'.join(str(x) for x in skills)}" if skills else ""
+    try:
+        temperature = float(api.get("temperature", 0.7))
+    except (TypeError, ValueError):
+        temperature = 0.7
+    req = ChatRequest(
+        provider=str(api.get("provider") or "openai_compat"), baseUrl=str(api.get("baseUrl") or ""), apiKey=str(api.get("apiKey") or ""),
+        modelId=str(api.get("modelId") or ""), userText=user_text, systemPrompt=f"{agent.get('systemPrompt') or ''}{skill_text}".strip(),
+        temperature=temperature, maxTokens=max_tokens, agentName=str(agent.get("nickname") or ""), modeName=str(mode.get("name") or ""),
+        modeId="",  # 交易指令由调度器统一做风控检查，这里不重复检查
+        tools=[t for t in (agent.get("tools") or []) if isinstance(t, str)],
+    )
+    return await forward_chat(req)
+
+
 @app.post("/api/chat", dependencies=[Depends(require_token)])
 async def chat(req: ChatRequest) -> Dict[str, Any]:
     result = await forward_chat(req)
@@ -247,3 +272,5 @@ async def chat(req: ChatRequest) -> Dict[str, Any]:
 app.include_router(exchange_router)
 app.include_router(tools_mod.router)
 app.include_router(risk_mod.router)
+app.include_router(market_mod.router)
+app.include_router(sched_mod.router)
