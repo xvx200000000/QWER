@@ -1040,6 +1040,15 @@ button, input, select, textarea { font-family: inherit; }
 .rnote-new { background: #ef4444; color: #fff; font-size: 10.5px; padding: 0 6px; border-radius: 999px; }
 .rnote-meta { margin-top: 2px; font-size: 11.5px; color: #64748b; }
 .rnote-msg { margin-top: 6px; font-size: 12.5px; color: #cbd5e1; white-space: pre-wrap; word-break: break-all; }
+
+/* 决策日志 */
+.sched-role { display: inline-flex; align-items: center; gap: 5px; margin-right: 12px; }
+.sched-round { padding: 10px 0; border-bottom: 1px solid #16253a; }
+.sched-round-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; cursor: pointer; }
+.sched-step { margin-top: 8px; padding: 8px 10px; background: #0b131e; border-radius: 8px; border: 1px solid #16253a; }
+.sched-step-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12.5px; color: #e2e8f0; }
+.sched-step details { margin-top: 6px; }
+.sched-step summary { font-size: 12px; color: #38bdf8; cursor: pointer; }
 </style>
 </head>
 <body>
@@ -1131,7 +1140,7 @@ button, input, select, textarea { font-family: inherit; }
   }
 
   // 可给 Agent 勾选的工具（权限和访问方式在「系统配置 → 工具」里设置）
-  const TOOL_CATALOG = [{ id: 'search', name: '搜索引擎' }];
+  const TOOL_CATALOG = [{ id: 'search', name: '搜索引擎' }, { id: 'market', name: '实时行情' }];
 
   function makeAgent(id, nickname, role, provider, modelId, description, systemPrompt, skills) {
     const preset = PROVIDER_PRESETS[provider] || PROVIDER_PRESETS.openai_compat;
@@ -3087,7 +3096,7 @@ button, input, select, textarea { font-family: inherit; }
       { name: '实时聊天', icon: '💬', children: chatRooms.map(r => r.name) },
       { name: '交易模式', icon: '🎛️', children: [...modesData.map(m => m.name), MODE_CREATE] },
       { name: '账户状态', label: '账户总览', icon: '👤', direct: '总览状态', children: [] },
-      { name: '记录日志', icon: '📋', children: ['Agent协作记录', '成交流水', '系统报错'] },
+      { name: '记录日志', icon: '📋', children: ['决策日志', 'Agent协作记录', '成交流水', '系统报错'] },
       { name: '系统配置', icon: '⚙️', children: ['API密钥', '工具', '监测诊断', '通知设置'] }
     ];
   }
@@ -3476,6 +3485,12 @@ button, input, select, textarea { font-family: inherit; }
       return;
     }
 
+    if (tab.category === '记录日志' && tab.subItem === '决策日志') {
+      if (!schedUi.loaded && !schedUi.loading) loadSched();
+      ws.innerHTML = renderSchedWorkspace();
+      return;
+    }
+
     if (tab.category === '系统配置' && tab.subItem === '通知设置') {
       if (!riskUi.loaded && !riskUi.loading) loadRiskAll();
       ws.innerHTML = renderRiskWorkspace();
@@ -3629,6 +3644,142 @@ button, input, select, textarea { font-family: inherit; }
         <div class="wf-box" style="grid-template-columns: 1fr 1fr;"><div class="wf-sub"></div><div class="wf-sub"></div></div>
       </div>
     `;
+  }
+
+  /* ===================== 记录日志 → 决策日志（调度器） ===================== */
+  const schedUi = { status: null, rounds: [], open: {}, detail: {}, loaded: false, loading: false, error: '', sig: '' };
+
+  async function schedApi(path, method = 'GET', body) {
+    if (!backendCfg.baseUrl) throw new Error('未配置后端地址');
+    const res = await fetch(`${backendCfg.baseUrl}/api/scheduler${path}`, {
+      method, headers: buildBackendHeaders(method !== 'GET'), body: body ? JSON.stringify(body) : undefined
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.ok === false) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${res.status}`);
+    return data;
+  }
+
+  const isSchedTabActive = () => {
+    const tab = openTabs.find(t => t.key === activeTabKey) || PINNED_TAB;
+    return tab.category === '记录日志' && tab.subItem === '决策日志';
+  };
+
+  async function loadSched() {
+    if (schedUi.loading) return;
+    schedUi.loading = true; schedUi.error = '';
+    try {
+      const [st, rs] = await Promise.all([schedApi('/status'), schedApi('/rounds?limit=40')]);
+      schedUi.status = st; schedUi.rounds = rs.rounds; schedUi.loaded = true;
+      schedUi.sig = schedSig();
+    } catch (e) { schedUi.error = e.message; }
+    finally { schedUi.loading = false; if (isSchedTabActive()) renderWorkspace(); }
+  }
+
+  const schedSig = () => JSON.stringify([schedUi.rounds.map(r => [r.id, r.status, r.summary]), (schedUi.status ? schedUi.status.modes : []).map(m => [m.id, m.eligible, m.running, m.watchlist, (m.alerts || []).length])]);
+
+  async function pollSched() {
+    if (document.hidden || !backendCfg.baseUrl || !isSchedTabActive() || !schedUi.loaded) return;
+    try {
+      const [st, rs] = await Promise.all([schedApi('/status'), schedApi('/rounds?limit=40')]);
+      schedUi.status = st; schedUi.rounds = rs.rounds;
+      const sig = schedSig();
+      if (sig !== schedUi.sig) {
+        schedUi.sig = sig;
+        for (const id of Object.keys(schedUi.open)) {  // 展开着的轮次，刷新它的步骤
+          if (schedUi.open[id]) { try { schedUi.detail[id] = (await schedApi(`/rounds/${id}`)).round; } catch (e) {} }
+        }
+        renderWorkspace();
+      }
+    } catch (e) { /* 忽略瞬时错误 */ }
+  }
+
+  async function runRoundNow(modeId, kind) {
+    const label = kind === 'executor' ? '只让梦道做一次决策（沿用上一轮的品种和研究结论）' : '完整跑一轮（救世主 → 研究员 → 梦道）';
+    if (!confirm(`立即${label}？\n本阶段只做分析和风控检查，不会真实下单。`)) return;
+    try {
+      await schedApi('/run', 'POST', { modeId, kind });
+      schedUi.sig = '';
+      setTimeout(() => { pollSched(); }, 1500);
+      setTimeout(() => { loadSched(); }, 800);
+    } catch (e) { alert(`无法运行：${e.message}`); }
+  }
+
+  async function toggleRound(id) {
+    schedUi.open[id] = !schedUi.open[id];
+    if (schedUi.open[id] && !schedUi.detail[id]) {
+      try { schedUi.detail[id] = (await schedApi(`/rounds/${id}`)).round; } catch (e) { schedUi.open[id] = false; alert(`加载失败：${e.message}`); }
+    }
+    renderWorkspace();
+  }
+
+  function updateSchedCountdown() {
+    document.querySelectorAll('.sched-next[data-at]').forEach(el => {
+      const left = Math.max(0, Math.round(Number(el.dataset.at) - Date.now() / 1000));
+      el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    });
+  }
+
+  const ROUND_STATUS = { ok: ['正常', 'ok'], anomaly: ['输出异常', 'warn'], error: ['失败', 'bad'], skipped: ['跳过', 'gray'], running: ['运行中', 'ok'] };
+  const ROUND_KIND = { full: '完整一轮', executor: '仅梦道' };
+
+  function renderSchedWorkspace() {
+    const st = schedUi.status;
+    if (!st) {
+      return `<div class="tools-wrap"><div class="section-box">${schedUi.error
+        ? `<div style="color:#fca5a5;font-size:13px;margin-bottom:8px;">加载失败：${escapeHtml(schedUi.error)}<br><span style="color:#64748b;font-size:12px;">如果提示 404，说明后端还没有更新 scheduler.py / market.py 或还没重启。</span></div><button class="btn" onclick="schedUi.loaded=false;loadSched()">重试</button>`
+        : '<div style="color:#94a3b8;font-size:13px;">加载中…</div>'}</div></div>`;
+    }
+    const roles = st.config.roles;
+    const modeCards = st.modes.map(m => {
+      const r = m.roles;
+      const dot = (on) => `<span class="status-lamp ${on ? 'green' : 'gray'}"></span>`;
+      const researchers = r.researchers.map(x => `<span class="sched-role">${dot(x.on)}${escapeHtml(x.name)}</span>`).join('');
+      return `<div class="risk-mode">
+        <div class="risk-mode-top"><b>${escapeHtml(m.name)}</b>
+          <span class="risk-state ${m.running ? 'ok' : (m.eligible ? 'ok' : 'gray')}">${m.running ? '本轮运行中' : (m.eligible ? '自动运行中' : '未自动运行')}</span>
+          ${m.eligible ? '' : `<span class="perm-desc">${escapeHtml(m.reason)}</span>`}
+          <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;"><button class="btn" onclick="runRoundNow('${m.id}','executor')">仅梦道决策</button><button class="btn btn-primary" onclick="runRoundNow('${m.id}','full')">立即运行一轮</button></span>
+        </div>
+        <div class="perm-desc" style="margin-top:6px;"><span class="sched-role">${dot(r.director)}${escapeHtml(roles.director)}（派发）</span>${researchers}<span class="sched-role">${dot(r.executor)}${escapeHtml(roles.executor)}（决策）</span></div>
+        <div class="perm-desc">本轮研究品种：${m.watchlist.length ? escapeHtml(m.watchlist.join('、')) : '还没有（等第一轮派发）'}${(m.alerts || []).length ? ` · 价格提醒 ${m.alerts.length} 个` : ''}</div>
+      </div>`;
+    }).join('') || '<div style="color:#64748b;font-size:12.5px;">还没有交易模式</div>';
+
+    const rounds = schedUi.rounds.map(r => {
+      const [txt, cls] = ROUND_STATUS[r.status] || [r.status, 'gray'];
+      const open = !!schedUi.open[r.id];
+      const d = schedUi.detail[r.id];
+      const steps = open ? (d ? d.steps.map(s => `
+          <div class="sched-step">
+            <div class="sched-step-top"><b>${s.seq}. ${escapeHtml(s.step)}</b><span>${escapeHtml(s.agent)}</span><span class="perm-desc">${s.ms} ms</span>${s.error ? `<span style="color:#fca5a5;">${escapeHtml(s.error)}</span>` : ''}</div>
+            <details><summary>给他的内容</summary><pre class="tool-test-box">${escapeHtml(s.input)}</pre></details>
+            <details ${s.step === '交易决策' || s.step === '风控检查' ? 'open' : ''}><summary>他的回复</summary><pre class="tool-test-box">${escapeHtml(s.output || '（无）')}</pre></details>
+          </div>`).join('') || '<div class="perm-desc">这一轮没有步骤记录</div>' : '<div class="perm-desc">加载中…</div>') : '';
+      return `<div class="sched-round">
+        <div class="sched-round-top" onclick="toggleRound(${r.id})">
+          <span class="tlog-time">${fmtLogTime(r.started)}</span><b>${escapeHtml(r.modeName)}</b><span class="tlog-mode">${ROUND_KIND[r.kind] || r.kind}</span>
+          <span class="risk-state ${cls}">${txt}</span><span class="perm-desc">${open ? '▲' : '▼'}</span>
+        </div>
+        <div class="rnote-meta">触发：${escapeHtml(r.trigger)}${r.ended ? ` · 用时 ${Math.round(r.ended - r.started)} 秒` : ''}</div>
+        <div class="rnote-msg">${escapeHtml(r.summary || '（运行中…）')}</div>
+        ${steps}
+      </div>`;
+    }).join('') || '<div style="color:#64748b;font-size:12.5px;">还没有运行记录。可以点上面的「立即运行一轮」先试一次。</div>';
+
+    return `
+      <div class="tools-wrap">
+        <div style="font-size:15px;font-weight:bold;color:#f8fafc;">决策日志</div>
+        <div class="section-box">
+          <div class="section-title"><span>调度状态</span><button class="btn" onclick="loadSched()">刷新</button></div>
+          <div class="perm-desc">每 ${Math.round(st.config.roundSeconds / 60)} 分钟（K 线收盘时）自动运行一轮，下一轮 <b class="sched-next" data-at="${st.nextRunAt}"></b> 后 · 最新价 ${st.marketAgeSec} 秒前更新 · 价格触及提醒位 / 剧烈波动时会提前叫醒梦道</div>
+          ${modeCards}
+          <div class="perm-desc" style="margin-top:8px;">本阶段只做分析和风控检查，<b>不会真实下单</b>。角色分工来自服务器的 scheduler_config.json。</div>
+        </div>
+        <div class="section-box">
+          <div class="section-title"><span>最近的轮次</span></div>
+          ${rounds}
+        </div>
+      </div>`;
   }
 
   /* ===================== 风控 / 通知设置 ===================== */
@@ -4211,6 +4362,8 @@ button, input, select, textarea { font-family: inherit; }
 
   setInterval(silentRefreshAccount, 3000);
   setInterval(pollRisk, 8000);
+  setInterval(pollSched, 10000);
+  setInterval(updateSchedCountdown, 1000);
   pollRisk(true);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) silentRefreshAccount(); });
 </script>
