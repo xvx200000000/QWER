@@ -26,6 +26,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 import exchange_routes as ex
+import market as mk
 from exchange_routes import require_token
 
 log = logging.getLogger("risk")
@@ -45,7 +46,6 @@ DEFAULTS: Dict[str, Any] = {
     "accountTimeoutSec": 30,      # 账户数据超过这么多秒没有更新 → 同样暂停新交易
     "marketAutoResume": True,     # 行情恢复后自动解除熔断
     "marketResumeStableSec": 30,  # 行情连续正常这么多秒才解除
-    "heartbeatInstruments": ["BTC-USDT-SWAP"],
 }
 RULE_NAMES = {
     "leverage": "单次开仓最大杠杆", "position": "单次开仓最大仓位", "streak": "交易最大连亏次数",
@@ -197,33 +197,9 @@ def _streak(acct: str, since: float) -> int:
     return n
 
 
-_market: Dict[str, Any] = {"ok_at": time.monotonic(), "err": ""}
-
-
-async def _market_loop() -> None:
-    """行情心跳：持续请求欧易公开行情，长时间失败 = 行情连接中断"""
-    while True:
-        cfg = load_config()
-        ok = False
-        try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                for inst in cfg["heartbeatInstruments"]:
-                    try:
-                        r = await client.get(f"{ex.OKX_BASE_URL}/api/v5/market/ticker", params={"instId": inst})
-                        d = r.json()
-                        item = (d.get("data") or [None])[0]
-                        if str(d.get("code")) == "0" and item and abs(time.time() * 1000 - float(item["ts"])) < 60_000:
-                            ok = True
-                            break
-                    except (httpx.RequestError, ValueError, KeyError, TypeError):
-                        continue
-        except Exception:  # noqa
-            log.exception("行情心跳异常")
-        if ok:
-            _market["ok_at"], _market["err"] = time.monotonic(), ""
-        else:
-            _market["err"] = "最近一次行情请求失败"
-        await asyncio.sleep(3)
+def _market_age() -> float:
+    """行情中心最近一次成功获取最新价距今多少秒"""
+    return mk.age()
 
 
 # ---------------- 平仓与熔断动作 ----------------
@@ -367,7 +343,7 @@ async def _tick_loop() -> None:
     while True:
         try:
             cfg = load_config()
-            market_age = time.monotonic() - _market["ok_at"]
+            market_age = _market_age()
             seen: set = set()
             for m in load_modes():
                 try:
@@ -383,7 +359,7 @@ _tasks: List[asyncio.Task] = []
 
 
 def start() -> None:
-    _tasks.extend([asyncio.create_task(_market_loop()), asyncio.create_task(_tick_loop())])
+    _tasks.append(asyncio.create_task(_tick_loop()))
 
 
 async def stop() -> None:
@@ -580,7 +556,7 @@ def status():
         modes.append(item)
     with _lock:
         unread = _db.execute("SELECT COUNT(*) FROM notifications WHERE read=0 AND level!='info'").fetchone()[0]
-    market_age = time.monotonic() - _market["ok_at"]
+    market_age = _market_age()
     return {
         "ok": True,
         "config": {k: cfg[k] for k in ("maxLeverage", "maxPositionFrac", "maxConsecLosses", "maxLossPct", "closeScope", "marketTimeoutSec", "accountTimeoutSec", "autoClose", "marketAutoResume")},
